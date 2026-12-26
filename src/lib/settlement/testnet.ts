@@ -1,0 +1,61 @@
+import type { Plan } from "../strategy/schema";
+import type { SigningGroup } from "./groups";
+
+// Contract between the signing screens and a Stellar Testnet implementation.
+// The screens never build, sign or submit a transaction themselves.
+// See docs/backend-handoff.md.
+export type SettlementFault = "rejected"|"expired"|"changed"|"funds"|"trustline"|"network"|"failed"|"unavailable";
+export class SettlementError extends Error {
+  constructor(readonly code:SettlementFault) { super(code); }
+}
+
+export type Prepared = {
+  group:SigningGroup;
+  /** Maximum network fee in XLM, from simulation or fee statistics. */
+  feeXlm:string;
+  /** Least the wallet accepts for each conversion in this group. */
+  minimums:Array<{stepId:number;amount:string;asset:string}>;
+  /** Milliseconds. The transaction is invalid after this time. */
+  expiresAt:number;
+};
+export type TransactionReceipt = { hash:string; ledger:number; at:number; feeXlm:string };
+export type SubmitStage = "signing"|"submitting"|"confirming";
+
+/** Step number to the G address the user entered for that payment. */
+export type Recipients = Record<number,string>;
+export type PrepareRequest = { plan:Plan; group:SigningGroup; recipients:Recipients; completed:TransactionReceipt[] };
+/** Shape only. The implementation must also verify the checksum and the account. */
+export const addressShape=/^G[A-Z2-7]{55}$/;
+
+export interface TestnetSettlement {
+  /** Return the saved hash if an earlier submission is still unresolved. It blocks every new signature. */
+  connect(signal:AbortSignal):Promise<{address:string;pending?:string}>;
+  /** Optional. Create funded test accounts so a visitor can try a payout without knowing any address. */
+  createRecipients?(steps:number[],signal:AbortSignal):Promise<Recipients>;
+  /** Read balances, simulate and freeze the exact transaction the user will review. */
+  prepare(request:PrepareRequest,signal:AbortSignal):Promise<Prepared>;
+  /** Report the hash with "submitting", after saving it and before sending anything. */
+  submit(prepared:Prepared,signal:AbortSignal,onStage:(stage:SubmitStage,hash?:string)=>void):Promise<TransactionReceipt>;
+  /** Look up a submission whose result was lost. Undefined means it is still pending. */
+  check(hash:string,signal:AbortSignal):Promise<TransactionReceipt|undefined>;
+}
+
+/** Assign an implementation here to enable Testnet in the review screen. */
+export const testnetSettlement:TestnetSettlement|undefined=undefined;
+
+export type GroupState = {
+  status:"waiting"|SubmitStage|"done"|"failed"|"unknown";
+  hash?:string; receipt?:TransactionReceipt; fault?:SettlementFault;
+};
+
+// Once a hash was sent, only a definitive failure allows another signature.
+// Everything else must be looked up, otherwise a payment could be sent twice.
+export function afterFailure(error:unknown,hash?:string):GroupState {
+  const code=error instanceof SettlementError ? error.code : "network";
+  if (hash && code!=="failed" && code!=="expired") return {status:"unknown",hash};
+  return {status:"failed",fault:code,...(hash ? {hash} : {})};
+}
+
+export function explorerLink(hash:string) {
+  return "https://stellar.expert/explorer/testnet/tx/"+hash;
+}

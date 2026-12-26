@@ -1,0 +1,36 @@
+# DaNeon Stellar · Generative UI
+
+## Scope
+
+The first iteration put a two-recipient payout check on the home page. Its assistant chose one of a few commands. A new request could change amounts while the graph and controls remained fixed. The revised home page should let a person describe a strategy, get a new interactive flow and change it through conversation or direct manipulation. Keep the light design and put the isolated payout exercise at `/payments`.
+
+## Data and trust boundaries
+
+- A public example opens immediately. The composer accepts English or Vietnamese. The right-side assistant supports an on-device model, DeepSeek, a separately configured provider or offline rules. The server may explicitly select DeepSeek on startup. The page makes no model calls during initialization.
+- [The strategy endpoint](../src/app/api/strategy/route.ts) accepts a bounded prompt and an explicit provider. A branch request includes its source amount and symbol. The full draft and conversation stay in the browser. [The model adapter](../src/lib/strategy/model.ts) requests a typed graph. DeepSeek uses [JSON output](https://api-docs.deepseek.com/guides/json_mode/) with local schema enforcement. Other configured models use strict schema output. [The validator](../src/lib/strategy/schema.ts) and [evidence checks](../src/lib/strategy/evidence.ts) constrain step types, amounts, targets, parent references and widget compatibility. The renderer accepts no executable code, arbitrary HTML, wallet methods or network calls.
+- A pure compiler derives branch budgets, output amounts, scenario inputs and displays. Use seven-decimal integers for funds, calculate each split against its own source, assign rounding dust to the residual and keep assets separate. Explicitly flag deficits and unknown conversions. No invented rates, fees, balances, partner integration or executable quotes.
+- A local model may try one correction within the original time limit. A currency mismatch triggers a fresh attempt with an independent parallel-branch example. Both attempts must pass the same validation. The server never retries a remote provider automatically. A local follow-up that names an absent payee or a missing action must leave the drawing unchanged.
+- `src/components/strategy` renders the diagram and controls. A rejected response, cancellation or stale request must keep the last good board. The draft and chat stay in memory. Undo restores a diagram only. [Demo receipts](demo-wallet.md) survive a reload independently of the editor.
+- The existing payout demo and its signing boundary stay isolated. No database or wallet migration. Public market reads run through bounded first-party routes. A generated strategy cannot sign, submit a transaction or open a wallet.
+
+## Execution path
+
+1. [The board](../src/components/strategy/StrategyBoard.tsx) separates market and comparison parameters from the funding request. Local questions, edits and explicit comparisons use the current draft. A new graph or new branch uses the selected generator. DeepSeek can be selected explicitly on the server or in the assistant. When the user asks a natural-language question about the drawing, the [inspection tool](../src/lib/strategy/conversation.ts) uses the current branch types and selection. The model can select one topic from the allowlist without providing numbers or editing the board. A market-enabled proposal fetches validated public inputs before the model call.
+2. A model supplies capital, asset, ordered steps and preferred views. A step refers to its source by index, with zero denoting the initial balance. Only a swap or borrowed amount can feed another spending step. Only a deposit can fund a loan. Unsupported fields reject the response. Unsupported view suggestions are removed with a notice. The renderer also makes applicable views available for manual exploration.
+3. [The compiler](../src/lib/strategy/compiler.ts) calculates siblings against the same input, then handles a remainder or equal shares in order. A deficit disables derived outputs for that group. An unavailable conversion blocks its descendants. Fixed and percentage allocations leave any unused amount in the source. A user who explicitly asks for a proposed split can receive percentages. A proposed reserve follows the remainder. The model cannot propose prices, APRs, terms, payments or loans in this mode.
+4. [The diagram](../src/components/strategy/Diagram.tsx) measures the rendered cards and routes a curve to each child. [The views](../src/components/strategy/Widgets.tsx) use the compiled values. A [comparison](../src/lib/strategy/comparisons.ts) re-evaluates the full plan for each hypothetical value. Selecting a row updates the source diagram. Undo, redo and cancellation are local.
+5. [Market binding](../src/components/strategy/useMarket.ts) fills missing inputs from public observations and keeps them out of the user draft. The [replay](../src/lib/market/replay.ts) starts only on request. It uses historical prices and yields and models a return to the starting asset. Dragging an allocation reuses applicable history. A quote is valid only for the matching amount, direction and step.
+6. **Replay on diagram** uses the selected hour to recalculate every branch. The same topology switches to read-only historical values. The first-level net contributions reconcile to the portfolio. Changing the series invalidates the cursor, and the historical view never writes back to a draft.
+
+## Acceptance
+
+1. Create different topologies and controls from fresh prompts, including an arbitrary recipient split and a swap with downstream branches. A follow-up and a slider must both change computed amounts without resetting unrelated steps.
+2. Show that a real configured model can generate a graph. Test missing credentials, invalid graph and unsupported input without substituting the sample or claiming success.
+3. Test bad references, duplicates, over-allocation, missing rates, precision, rounding, stale responses and undo. Keep the original payment and Testnet regression checks. Never submit new transactions during board verification.
+4. Review the production page on a desktop and at 320 and 390 px widths. Keep a single primary action, keyboard access, text equivalents for edges and no horizontal overflow. Verify the independent source package and the Solana worktree.
+
+## Remaining risks
+
+Free text can be ambiguous even when all literals match. Treat every drawing as an editable interpretation. A compromised or inaccurate model may misplace a branch. Review parentage and assumptions in the diagram. Requests to a remote provider can incur cost and retention, so model access is opt-in for remote endpoints. No addresses, keys or confidential information belong in prompts.
+
+The [market methodology](market-replay.md) explains historical coverage, cost estimation and liquidity risk. Outside explicitly supported markets the board uses scenario labels only. The [separate payout exercise](../src/app/payments/page.tsx) is the only entry point from the board to the previous sample. It passes no financial state. See [verification notes](verification.md) for the separately guarded Testnet path.

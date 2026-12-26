@@ -1,0 +1,72 @@
+/* Money out, money in. The same chips on every step. */
+.fc { --plus: #FFE9B0; padding: 28px 0 24px; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; scroll-margin-top: 12px; }
+.stage + .fc { padding: 44px clamp(18px, 5vw, 84px) 72px; background: var(--white); }
+.fc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+.fc-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.fc-head p, .fc-note { font-size: 14px; line-height: 1.55; color: var(--muted); }
+.fc-note { max-width: 78ch; margin-top: 16px; }
+.fc-table { container: forecast / inline-size; margin-top: 12px; }
+.fc-row { --cols: minmax(150px, 1.1fr) minmax(200px, 2fr) minmax(120px, 1.2fr); display: grid; grid-template-columns: var(--cols); align-items: center; gap: 8px 20px; padding: 14px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.fc-table:is([data-later=true]:not([data-fees=true]), [data-fees=true]:not([data-later=true])) .fc-row { --cols: minmax(140px, 1.1fr) minmax(190px, 1.9fr) minmax(100px, .9fr) minmax(120px, 1.1fr); }
+.fc-table[data-later=true][data-fees=true] .fc-row { --cols: minmax(140px, 1.1fr) minmax(180px, 1.9fr) minmax(100px, .9fr) minmax(94px, .8fr) minmax(120px, 1.1fr); }
+.fc-row > * { min-width: 0; overflow-wrap: anywhere; }
+.fc-names { padding: 8px 0; font-size: 14px; color: var(--muted); }
+.fc-row > :last-child { text-align: right; }
+.fc-wallet { font-weight: 600; }
+.fc-step { display: flex; align-items: center; gap: 10px; }
+.fc-step b { font-weight: 600; }
+.fc-step i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--soft); font-style: normal; font-weight: 600; }
+.fc-moves { display: flex; flex-wrap: wrap; gap: 6px; }
+.fc-chip { padding: 4px 11px; border-radius: 99px; font-weight: 600; letter-spacing: -.01em; }
+.fc-chip[data-sign=minus] { box-shadow: inset 0 0 0 1px var(--line); }
+.fc-chip[data-sign=plus] { background: var(--plus); }
+.fc-chip[data-sign=debt] { color: var(--alert-text); box-shadow: inset 0 0 0 1px currentColor; }
+.fc-still { color: var(--muted); }
+.fc-later b { font-weight: 600; } .fc-later small { font-size: 14px; color: var(--muted); }
+.fc-later[data-sign=plus] b { color: var(--success); }
+.fc-later[data-sign=minus] b, [data-bad=true] .fc-moves { color: var(--alert-text); }
+.fc-result { display: grid; gap: 22px 48px; margin-top: 24px; }
+.fc-result > div { display: grid; align-content: start; gap: 4px; }
+.fc-result strong { font-size: clamp(26px, 3.4vw, 42px); font-weight: 700; line-height: 1.15; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.fc-result strong small { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.fc-result strong[data-sign=plus], .fc-line b[data-sign=plus] { color: var(--success); }
+.fc-result strong[data-sign=minus], .fc-line b[data-sign=minus] { color: var(--alert-text); }
+@media (min-width: 640px) { .fc-result[data-stress=true] { grid-template-columns: 1fr 1fr; } }
+.fc-rail { position: relative; display: block; height: 32px; max-width: 420px; }
+.fc-rail::before, .fc-rail::after { content: ""; position: absolute; top: 13px; left: 0; width: 100%; height: 6px; border-radius: 6px; background: var(--rule); pointer-events: none; }
+.fc-rail::after { width: calc(11px + (100% - 22px) * var(--portion)); background: linear-gradient(90deg, var(--flame), var(--sun)); }
+.fc-rail input { position: relative; z-index: 1; display: block; width: 100%; height: 32px; min-height: 0; margin: 0; padding: 0; border: 0; appearance: none; background: none; cursor: ew-resize; }
+.fc-rail input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border: 3px solid var(--white); border-radius: 50%; background: var(--flame); box-shadow: 0 2px 8px rgb(120 60 0 / .3); }
+.fc-rail input::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid var(--white); border-radius: 50%; background: var(--flame); }
+
+/* A narrow table becomes one block per step, each number with its name. */
+@container forecast (width < 720px) {
+  .fc-names, .fc-blank { display: none !important; }
+  .fc-table .fc-row, .fc-row { --cols: minmax(0, 1fr) !important; gap: 8px; }
+  .fc-row > :last-child { text-align: left; }
+  .fc-row > [data-name] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+  .fc-row > [data-name]::before { content: attr(data-name); flex: 0 0 84px; font-size: 14px; font-weight: 400; color: var(--muted); }
+  .fc-row[data-start=true] .fc-moves { display: none; }
+}
+
+.fc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 26px; margin-top: 12px; font-size: 16px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.fc-line b { font-size: 19px; font-weight: 700; letter-spacing: -.03em; }
+.fc-line a { color: var(--ink); font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
+@media (max-width: 759px) { .fc-line { gap: 0 18px; margin-top: 8px; font-size: 14px; } .fc-line b { font-size: 16px; } .stage + .fc { padding-block: 32px 48px; } }
+
+.sg-later { margin: -10px 20px 12px; padding-left: 58px; font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; color: var(--success); }
+.sg-later[data-sign=minus] { color: var(--alert-text); }
+@media (max-width: 899px) {
+  .sg-later { margin: -10px 14px 8px; padding-left: 54px; }
+  .sg-pick > .fc-brief { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 2px; padding-top: 7px; }
+  .sg-card[data-kind=source]:has(.fc-brief) .sg-pick { gap: 4px; padding-block: 13px 11px; }
+}
+@container card (width < 300px) { .sg-later { padding-left: 0; white-space: normal; } }
+.sg-status[data-sign=plus] { font-weight: 600; color: var(--success); }
+.stage .spot-label .spot-more[data-sign]:not([data-bad=true]) { font-weight: 600; color: var(--success); }
+.stage .spot-label .spot-more[data-sign=minus]:not([data-bad=true]) { color: var(--alert-text); }
+.stage[data-phase=done] .spot-label .spot-more[data-sign] { color: var(--ink); }
+@media (max-width: 899px) and (max-height: 750px) { .sg-card[data-kind=source]:has(.fc-brief) .sg-pick { gap: 4px; } }
+/* On a short phone the estimate takes the place of the rate it came from. */
+@media (max-width: 899px) and (max-height: 750px) { .sg-pick > .fc-brief, .sg-card:has(> .sg-later) .sg-about > :is(.sg-status, .visually-hidden) { display: none; } }
+@media (max-width: 374px) { .stage .spot-label .spot-more { font-size: 13px; letter-spacing: -.02em; } }

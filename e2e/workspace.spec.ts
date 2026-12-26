@@ -1,0 +1,244 @@
+import { expect,test,type Page } from "@playwright/test";
+import { introduction, initial } from "../src/lib/strategy/examples";
+
+const chat=(page:Page)=>page.locator(".sg-hero");
+const field=(page:Page)=>chat(page).getByRole("textbox");
+const last=(page:Page)=>chat(page).locator(".sg-turn").last();
+const value=(page:Page,kind:string)=>page.locator('[data-kind="'+kind+'"] .sg-value');
+const lang=(page:Page)=>page.locator(".language-select");
+async function start(page:Page) {
+  await page.goto("/studio");
+  await expect(page.locator(".sg-wires path")).toHaveCount(3);
+  const mode=chat(page).locator(".sg-mode select");
+  if (await mode.count()) await mode.selectOption("offline");
+}
+async function say(page:Page,text:string) {
+  await field(page).fill(text);
+  await field(page).press("Enter");
+}
+
+test.describe("DaNeon Stellar workspace",()=>{
+  test.use({locale:"vi-VN"});
+  test("opens focused views on demand without losing the diagram, draft or language",async({page})=>{
+    const calls:string[]=[];
+    page.on("request",r=>{if(r.url().includes("/api/")) calls.push(r.url());});
+    await page.setViewportSize({width:1440,height:900});
+    await start(page);
+    const button=(name:string)=>page.getByRole("button",{name,exact:true});
+    const details=button("Chi tiết");
+    const panels=page.locator("#strategy-details");
+    await expect(panels).toBeHidden();
+    await expect(page.getByRole("heading",{name:"Phân tích",exact:true,level:1})).toBeVisible();
+    await expect(page.locator("#starter-list button")).toHaveCount(3);
+    await button("Xem thêm").click();
+    await expect(page.locator("#starter-list button")).toHaveCount(6);
+    await button("Thu gọn").click();
+    await expect(page.locator("#starter-list button")).toHaveCount(3);
+    await button("Mô phỏng").click();
+    await expect(page.getByRole("link",{name:"Thử chia tiền trên Stellar"})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#planning-note")).toBeHidden();
+    await details.click();
+    await expect(panels).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(button("Phân bổ")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panels).toBeHidden();
+    await expect(details).toBeFocused();
+    await page.getByRole("button",{name:/Sửa mẫu/}).click();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue(/Có 1000 USDC/);
+    const draft="Để dành 20%";
+    await field(page).fill(draft);
+    const canvas=page.locator(".sg-frame");
+    const topBefore=(await canvas.boundingBox())!.y;
+    await button("Ẩn trợ lý").click();
+    await expect(chat(page)).toBeHidden();
+    expect((await canvas.boundingBox())!.y).toBeLessThan(topBefore);
+    await page.locator('[data-kind="lend"] input').press("ArrowRight");
+    await expect(value(page,"reserve")).toHaveText("190 USDC");
+    await lang(page).selectOption("en");
+    await button("Show assistant").click();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue(draft);
+    await expect(value(page,"reserve")).toHaveText("190 USDC");
+    await field(page).fill("Compare lending APRs of 3%, 5% and 7%");
+    await field(page).press("Enter");
+    await expect(panels).toBeVisible();
+    await expect(panels.locator(".sg-comparison li")).toHaveCount(3);
+    await button("Details").click();
+    await expect(panels).toBeHidden();
+    await expect(value(page,"reserve")).toHaveText("190 USDC");
+    expect(calls).toEqual([]);
+  });
+
+  test("keeps the initial action in view and sliders still when an overage is corrected",async({page})=>{
+    await start(page);
+    const slider=page.locator('[data-kind="lend"] input');
+    const confirm=chat(page).getByRole("button",{name:"Vẽ sơ đồ"});
+    await expect(chat(page).getByRole("textbox")).toHaveValue("");
+    await field(page).press("Enter");
+    await expect(field(page)).toHaveValue("");
+    for(const [width,height] of [[320,568],[375,667],[390,844],[720,840],[960,710],[1440,900]]) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(async()=>{await document.fonts.ready; window.scrollTo(0,0);});
+      await expect(page.locator(".sg-frame")).toBeInViewport({ratio:1});
+      await expect(field(page)).toBeInViewport({ratio:1});
+      await expect(confirm).toBeInViewport({ratio:1});
+      await expect(page.locator(".sg-panel")).toBeHidden();
+      await expect(value(page,"swap")).toHaveText("−300 USDC");
+      await expect(page.locator('[data-kind="swap"] .sg-status')).toContainText("1,200 XLM");
+      const bounds=(await slider.boundingBox())!;
+      await slider.press("End");
+      await expect(page.locator(".sg-warning")).toContainText("300 USDC vượt ngân sách");
+      expect(Math.abs((await slider.boundingBox())!.y-bounds.y)).toBeLessThan(2);
+      await expect(page.locator('.sg-wires [data-blocked=true]')).toHaveCount(3);
+      await page.getByRole("button",{name:"Hoàn tác"}).click();
+      await expect(value(page,"reserve")).toHaveText("200 USDC");
+      await expect(page.locator(".sg-warning")).toHaveCount(0);
+      await expect(page.locator('[data-kind="reserve"] .sg-share')).toHaveText("20%");
+    }
+  });
+
+  test("keeps the request bar and visible graph in sync across language changes and clearing",async({page})=>{
+    const calls:string[]=[];
+    page.on("request",r=>{if (r.url().includes("/api/")) calls.push(r.url());});
+    await page.setViewportSize({width:1440,height:900});
+    await start(page);
+    await expect(page.locator("html")).toHaveAttribute("lang","vi");
+    await expect(page.getByRole("heading",{name:"Sơ đồ dòng tiền"})).toBeVisible();
+    const flow=(await page.locator(".sg-work").boundingBox())!;
+    const bar=(await chat(page).boundingBox())!;
+    expect(bar.y+bar.height).toBeLessThanOrEqual(flow.y);
+    await expect(page.locator(".demo-review-open")).toBeInViewport({ratio:1});
+    await expect(page.locator(".primary")).toHaveCount(1);
+    await field(page).fill("Tôi có 1.000 USDC");
+    await expect(chat(page).getByRole("status").filter({hasText:/1000 USDC/})).toBeVisible();
+    await field(page).press("Shift+Enter");
+    await expect(field(page)).toHaveValue("Tôi có 1.000 USDC\n");
+    await say(page,"Tôi có 1.000 USDC, gửi 50% vào Blend với lãi suất 5% trong 90 ngày và giữ phần còn lại.");
+    await expect(value(page,"lend")).toHaveText("−500 USDC");
+    await expect(page.locator(".sg-turn")).toHaveCount(1);
+    await say(page,"Giữ lại 30% dự phòng, phần còn lại chia thành hai chiến lược.");
+    await expect(value(page,"reserve")).toHaveText("300 USDC");
+    await expect(page.locator(".sg-wires path")).toHaveCount(3);
+    await expect(last(page)).toContainText("XLM");
+    await page.getByRole("slider",{name:"Tỷ lệ cho Gửi vào Blend"}).press("ArrowRight");
+    await say(page,"Tôi còn lại bao nhiêu?");
+    await expect(last(page)).toContainText("290 USDC dự phòng");
+    await field(page).fill("Giải thích sơ đồ này");
+    await lang(page).selectOption("en");
+    await expect(field(page)).toHaveValue("Giải thích sơ đồ này");
+    await expect(page.locator("html")).toHaveAttribute("lang","en");
+    await expect(last(page)).toContainText("290 USDC reserved");
+    await expect(value(page,"reserve")).toHaveText("290 USDC");
+    await field(page).press("Enter");
+    await expect(last(page)).toContainText("360 USDC");
+    await chat(page).getByRole("button",{name:"Clear chat"}).click();
+    await expect(chat(page).locator(".sg-turn")).toHaveCount(0);
+    await expect(value(page,"reserve")).toHaveText("290 USDC");
+    await page.getByRole("button",{name:"Undo"}).click();
+    await expect(value(page,"reserve")).toHaveText("300 USDC");
+    await page.reload();
+    await expect(lang(page)).toHaveValue("en");
+    expect(await page.evaluate(()=>Object.keys(localStorage).concat(Object.keys(sessionStorage)))).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("the phone payout starter uses demo USDC and rejects a mismatched payment edit",async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await start(page);
+    await page.getByRole("button",{name:"Trò chuyện"}).click();
+    await expect(field(page)).toBeFocused();
+    await chat(page).getByRole("button",{name:"Chia tiền cho nhóm"}).click();
+    await expect(field(page)).toHaveValue(/1000 USDC/);
+    await field(page).press("Enter");
+    await expect(page.locator('[data-kind="pay"]')).toHaveCount(3);
+    await expect(value(page,"reserve")).toHaveText("50 USDC");
+    await page.locator('[data-node="2"] .sg-pick').click();
+    await chat(page).getByRole("button",{name:"Giải thích bước 2"}).click();
+    await field(page).press("Enter");
+    await expect(last(page)).toContainText("Bước 2 dùng 250 USDC");
+    await say(page,"Đổi Bình thành 275 XLM");
+    await expect(chat(page).getByRole("alert")).toContainText("cần XLM nhưng nguồn cấp USDC");
+    await expect(value(page,"reserve")).toHaveText("50 USDC");
+    await say(page,"Đổi Bình thành 275 USDC");
+    await expect(page.locator('[data-node="2"] .sg-value')).toHaveText("−275 USDC");
+    await expect(value(page,"reserve")).toHaveText("25 USDC");
+    expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);
+  });
+
+  test("Vietnamese keyboard editing, selected card help and explicit errors also work on a phone",async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await start(page);
+    await page.getByRole("button",{name:"Trò chuyện"}).click();
+    await expect(field(page)).toBeFocused();
+    await field(page).fill("Có 1500 XLM, trả An 300, Bình 250 và Lan 400. Giữ phần còn lại.");
+    await field(page).press("Enter");
+    await expect(page.locator('[data-kind="pay"]')).toHaveCount(3);
+    await page.locator('[data-node="2"] .sg-pick').click();
+    await chat(page).getByRole("button",{name:"Giải thích bước 2"}).click();
+    await field(page).press("Enter");
+    await expect(last(page)).toContainText("Bước 2 dùng 250 XLM");
+    await say(page,"Đổi Bình thành 350 XLM");
+    await expect(value(page,"reserve")).toHaveText("450 XLM");
+    await say(page,"Backtest Kamino");
+    await expect(chat(page).getByRole("alert")).toContainText("Chưa hỗ trợ thị trường");
+    await expect(value(page,"reserve")).toHaveText("450 XLM");
+    await say(page,"Sign XDR");
+    await expect(chat(page).getByRole("alert")).toContainText("công cụ lập kế hoạch");
+    await expect(page.locator(".sg-turn")).toHaveCount(3);
+    await expect(page.locator(".sg-stats")).toHaveCount(0);
+    expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:".artifacts/vi-phone-chat.png",fullPage:true});
+  });
+
+  test("preserves the isolated Vietnamese payout sample and shows Testnet only after explicit navigation",async({page})=>{
+    const outside:string[]=[];
+    page.on("request",r=>{if(!r.url().startsWith("http://127.0.0.1:3411/")) outside.push(r.url());});
+    await page.goto("/payments");
+    await expect(page.getByRole("heading")).toHaveText("Bình chỉ có thể nhận 250 DUSD.");
+    await page.getByRole("button",{name:"Vì sao An cũng phải chờ?"}).click();
+    await expect(page.locator(".detail")).toContainText("cả hai người đều không nhận được tiền");
+    await page.getByRole("button",{name:"Sửa",exact:true}).click();
+    await expect(page.getByRole("textbox")).toHaveValue("Trả An 500 DUSD và Bình 300 DUSD. Giữ ít nhất 200 DUSD.");
+    await page.getByRole("button",{name:"Nếu Bình nhận 250 thì sao?"}).click();
+    await page.getByRole("button",{name:"Vẽ sơ đồ thanh toán"}).click();
+    await expect(page.getByRole("heading")).toHaveText("Cả hai khoản đều trong hạn mức.");
+    await page.getByRole("button",{name:"Áp dụng vào bản nháp"}).click();
+    await expect(page.locator(".leftover")).toHaveText("Còn 250 DUSD nếu gửi");
+    await lang(page).selectOption("en");
+    await expect(page.locator(".leftover")).toHaveText("250 DUSD left if sent");
+    await lang(page).selectOption("vi");
+    await page.getByRole("link",{name:"Thử Testnet"}).click();
+    await expect(page.getByRole("heading")).toHaveText("Thử chi trả trên Stellar Testnet.");
+    await page.getByRole("button",{name:"Dùng Varial"}).click();
+    await expect(page.getByRole("heading")).toHaveText("Kết nối ví nhóm Testnet.");
+    expect(outside).toEqual([]);
+  });
+
+  test("shows real progress events, rejects an interrupted stream and ignores duplicate submits",async({page})=>{
+    test.skip(process.env.LIVE_STRATEGY_MODEL!=="1","Needs the unmetered local selector. AI requests intercepted.");
+    let count=0;
+    const trace=JSON.stringify({type:"trace",step:"validate"})+"\n";
+    const result=JSON.stringify({type:"result",data:{provider:"device",plan:initial}})+"\n";
+    await page.route("**/api/strategy",async route=>{
+      count++;
+      await new Promise(resolve=>setTimeout(resolve,150));
+      await route.fulfill({contentType:"application/x-ndjson",body:trace+(count===1 ? "" : result)});
+    });
+    await page.goto("/studio");
+    await expect(page.locator(".sg-mode select")).toHaveValue("device");
+    await expect(page.locator(".sg-wires path")).toHaveCount(3);
+    await page.locator('[data-kind="lend"] input').press("ArrowRight");
+    await field(page).fill(introduction);
+    await page.locator(".sg-prompt").evaluate((el:HTMLFormElement)=>{el.requestSubmit();el.requestSubmit();});
+    await expect(chat(page).getByRole("alert")).toContainText("Phản hồi bị ngắt");
+    expect(count).toBe(1);
+    await expect(value(page,"lend")).toHaveText("−510 USDC");
+    await field(page).press("Enter");
+    await expect(value(page,"lend")).toHaveText("−500 USDC");
+    await expect(page.locator(".sg-turn")).toHaveCount(1);
+    expect(count).toBe(2);
+  });
+});

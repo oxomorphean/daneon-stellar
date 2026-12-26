@@ -1,0 +1,112 @@
+import { z } from "zod";
+import { exitAssets, type ExitAsset, type Live } from "../market/types";
+import { units } from "../payments/amount";
+import { LARGEST } from "../exit/exit";
+import { sampleTerms, type Terms } from "../sim/loan";
+import { amount, N } from "../sim/sentence";
+import { actions, checkPlan, MAX_STEPS } from "../strategy/schema";
+import { briefSchema, walletId } from "../wallet/wallet";
+import { ExprError, parse } from "./expr";
+
+export const MAX_BLOCKS=8, MAX_ASK=600;
+/** Readings a tool may start from. The browser fills them in, so the model never supplies a market price. */
+export const liveNames=["xlm_price","xlm_supply_apr","xlm_borrow_apr","usdc_supply_apr","usdc_borrow_apr"] as const;
+export type LiveName=typeof liveNames[number];
+export type Readings=Record<LiveName,number>&{terms:Terms;at?:number;ledger?:number};
+export const sampleReadings:Readings={xlm_price:sampleTerms.price,xlm_supply_apr:sampleTerms.supply,xlm_borrow_apr:1,usdc_supply_apr:6,usdc_borrow_apr:sampleTerms.borrow,terms:sampleTerms};
+export function readings(live:Live):Readings|undefined {
+  const pool=live.pool, quote=live.quotes[0];
+  if (!pool || !quote || pool.XLM.collateral===undefined || pool.USDC.liability===undefined) return;
+  const price=Number(units(quote.received))/Number(units(quote.amount));
+  return {xlm_price:price,xlm_supply_apr:Number(pool.XLM.supply),xlm_borrow_apr:Number(pool.XLM.borrow),usdc_supply_apr:Number(pool.USDC.supply),usdc_borrow_apr:Number(pool.USDC.borrow),
+    terms:{price,supply:Number(pool.XLM.supply),borrow:Number(pool.USDC.borrow),collateral:pool.XLM.collateral,liability:pool.USDC.liability},at:live.at,ledger:pool.ledger};
+}
+
+const id=z.string().regex(/^[a-z][a-z0-9_]{0,19}$/), title=z.string().trim().min(1).max(48);
+const base={id,title,wide:z.boolean().default(false)};
+const range=(low:number,high:number)=>z.number().min(low).max(high);
+const unique=<T,>(list:T[])=>new Set(list).size===list.length;
+const asset=z.enum(exitAssets as [ExitAsset,...ExitAsset[]]);
+const text=z.string().max(28), unit=z.string().trim().max(10).default("");
+
+/** `wallet` asks the browser to fill in the real collateral and debt of an account it has read. */
+const loan=z.strictObject({...base,type:z.literal("loan"),wallet:walletId.optional(),xlm:range(1,1e9),ltv:range(0,100),use:z.enum(["keep","buy"]).default("keep"),
+  loops:z.int().min(1).max(6).default(1),days:z.int().min(1).max(365).default(30),shock:range(-90,100).default(-30),
+  controls:z.array(z.enum(["shock","ltv","xlm","loops","days"])).max(5).refine(unique).default(["shock","ltv"]),
+  show:z.array(z.enum(["scene","numbers","shocks"])).min(1).max(3).refine(unique).default(["scene","numbers"])});
+const exit=z.strictObject({...base,type:z.literal("exit"),asset,amount:range(1,LARGEST),limit:range(.05,50).default(1)});
+const compare=z.strictObject({...base,type:z.literal("compare"),assets:z.array(asset).min(2).max(5).refine(unique),amount:range(1,LARGEST)});
+const price=z.strictObject({...base,type:z.literal("price"),days:z.union([z.literal(30),z.literal(60),z.literal(90)]).default(30)});
+const rates=z.strictObject({...base,type:z.literal("rates")});
+const plan=z.strictObject({...base,type:z.literal("plan"),capital:text,asset:text,
+  steps:z.array(z.strictObject({parent:z.int().min(0).max(MAX_STEPS-1).default(0),kind:z.enum(actions),size:text,target:text.default(""),rate:text.default(""),term:text.default("")})).min(1).max(MAX_STEPS)});
+const key=z.string().regex(/^[a-z][a-z0-9_]{0,23}$/), expr=z.string().trim().min(1).max(240);
+const input=z.strictObject({key,label:title,value:z.union([z.number(),z.enum(liveNames)]),min:z.number(),max:z.number(),step:z.number().positive().optional(),unit});
+const tool=z.strictObject({...base,type:z.literal("tool"),inputs:z.array(input).min(1).max(6),
+  outputs:z.array(z.strictObject({label:title,expr,unit})).min(1).max(6),
+  plot:z.strictObject({x:key,expr,label:title,unit}).optional()});
+const wallet=z.strictObject({...base,type:z.literal("wallet"),wallet:walletId,shock:range(-90,100).default(0),
+  show:z.array(z.enum(["holdings","risks"])).min(1).max(2).refine(unique).default(["holdings","risks"])});
+
+export const blockSchema=z.discriminatedUnion("type",[loan,exit,compare,price,rates,plan,tool,wallet]);
+export type Block=z.infer<typeof blockSchema>;
+export type BlockOf<T extends Block["type"]>=Extract<Block,{type:T}>;
+export const blockTypes=["loan","exit","compare","price","rates","plan","tool","wallet"] as const;
+
+/** A tool also needs every formula to parse and give a finite answer at its starting values. */
+export function checkBlock(value:unknown):Block {
+  const block=blockSchema.parse(value);
+  if (block.type==="plan") checkPlan({capital:block.capital,asset:block.asset,steps:block.steps,widgets:[]});
+  if (block.type==="tool") {
+    if (!unique(block.inputs.map(i=>i.key)) || block.inputs.some(i=>(liveNames as readonly string[]).includes(i.key))) throw new ExprError("repeated input key");
+    if (block.inputs.some(i=>i.max<=i.min || typeof i.value==="number" && (i.value<i.min || i.value>i.max))) throw new ExprError("a value is outside its range");
+    if (block.plot && !block.inputs.some(i=>i.key===block.plot!.x)) throw new ExprError("plot.x is not an input");
+    const env=toolEnv(block,sampleReadings);
+    for (const run of formulas(block)) if (!Number.isFinite(run(env))) throw new ExprError("a formula has no finite result");
+  }
+  return block;
+}
+export function toolEnv(block:BlockOf<"tool">,now:Readings):Record<string,number> {
+  return {...Object.fromEntries(liveNames.map(n=>[n,now[n]])),...Object.fromEntries(block.inputs.map(i=>[i.key,typeof i.value==="number" ? i.value : now[i.value]]))};
+}
+/** Compiled outputs in order, then the plot when there is one. */
+export function formulas(block:BlockOf<"tool">) {
+  const names=new Set<string>([...liveNames,...block.inputs.map(i=>i.key)]);
+  return [...block.outputs.map(o=>o.expr),...(block.plot ? [block.plot.expr] : [])].map(e=>parse(e,names));
+}
+
+function figures(block:Block):number[] {
+  switch(block.type) {
+    case "loan":return [block.xlm,block.ltv,Math.abs(block.shock)];
+    case "exit":return [block.amount];
+    case "compare":return [block.amount];
+    case "plan":return [block.capital,...block.steps.flatMap(s=>[s.size,s.rate,s.term])].map(s=>parseFloat(s)).filter(Number.isFinite);
+    case "tool":return block.inputs.flatMap(i=>typeof i.value==="number" ? [i.value] : []);
+    case "wallet":return block.shock ? [Math.abs(block.shock)] : [];
+    default:return [];
+  }
+}
+/** Whether the model filled in a figure that the person never gave. */
+export function assumes(block:Block,words:string,before?:Block) {
+  const said=[...words.matchAll(new RegExp(N,"giu"))].map(m=>amount(m[1],m[2]?.toLowerCase()));
+  const known=[...said,...(before ? figures(before) : [])];
+  return figures(block).some(n=>!known.some(k=>Math.abs(k-n)<1e-9));
+}
+
+export const turnSchema=z.strictObject({role:z.enum(["user","assistant"]),text:z.string().max(MAX_ASK)});
+export const askSchema=z.strictObject({text:z.string().trim().min(1).max(MAX_ASK),locale:z.enum(["vi","en"]),focus:id.optional(),
+  turns:z.array(turnSchema).max(8),blocks:z.array(blockSchema).max(MAX_BLOCKS),wallets:z.array(briefSchema).max(3).default([])});
+export type Ask=z.infer<typeof askSchema>;
+
+export const eventSchema=z.discriminatedUnion("type",[
+  z.strictObject({type:z.literal("say"),text:z.string().max(400)}),
+  z.strictObject({type:z.literal("put"),block:blockSchema}),
+  z.strictObject({type:z.literal("start"),kind:z.enum(blockTypes)}),
+  z.strictObject({type:z.literal("remove"),ids:z.array(id).max(MAX_BLOCKS)}),
+  z.strictObject({type:z.literal("done")}),
+  z.strictObject({type:z.literal("error"),message:z.string().max(240)}),
+]);
+export type CanvasEvent=z.infer<typeof eventSchema>;
+
+/** Never let a key or a recovery phrase leave the browser or the server. */
+export const holdsSecret=(words:string)=>/\bS[A-Z2-7]{55}\b/.test(words) || /(?:\b[a-z]{3,8}\b[\s,]+){11,}\b[a-z]{3,8}\b/.test(words) && /\b(seed|phrase|mnemonic|khôi phục|recovery)\b/iu.test(words);
