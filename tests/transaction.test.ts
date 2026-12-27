@@ -3,7 +3,7 @@ import { Account, Asset, Keypair, Memo, Networks, Operation, TransactionBuilder 
 import { decimal, units } from "@/lib/payments/amount";
 import { STARTING_PLAN } from "@/lib/payments/plan";
 import { hex, nowSeconds } from "@/lib/stellar/network";
-import { PENDING_KEY, clearRecord, readPending, savePending } from "@/lib/stellar/pending";
+import { LEGACY_PAYMENT, PENDING_KEY, clearRecord, readPending, savePending } from "@/lib/stellar/pending";
 import { authorizePayment, signOnce } from "@/lib/stellar/sign";
 import { buildPayments, prepareReview, recheck, verifyEnvelope, type PaymentSpec } from "@/lib/stellar/transaction";
 import { setup } from "./fixtures";
@@ -122,6 +122,20 @@ describe("authorization and the durable reconciliation guard", () => {
     expect(() => clearRecord(storage, "b".repeat(64))).toThrow("changed");
     clearRecord(storage, review.hash);
     expect(readPending(storage)).toBeNull();
+  });
+
+  it("blocks new settlement against legacy payouts and shares the pending slot for new writes", async () => {
+    const { JOURNAL, pending } = await import("@/lib/settlement/submission");
+    const { review, signer, storage, io, store } = setup();
+    expect(JOURNAL).toBe(PENDING_KEY);
+    await authorizePayment(review, signer, storage, { ...io, send: async () => "DUPLICATE" as const });
+    expect(() => pending(storage)).toThrow();
+    store.set(LEGACY_PAYMENT, store.get(PENDING_KEY)!);
+    store.delete(PENDING_KEY);
+    expect(() => pending(storage)).toThrow();
+    expect(readPending(storage)?.hash).toBe(review.hash);
+    clearRecord(storage, review.hash);
+    expect(pending(storage)).toBeUndefined();
   });
 
   it("never signs a stale review and checks sequence again after the wallet returns", async () => {

@@ -2,10 +2,10 @@ import { json, perMinute, readJSON, rejectRequest } from "@/lib/intent/http";
 import { marketInput, MarketError } from "@/lib/market/types";
 import { getHistory } from "@/lib/market/server/history";
 import { getFees } from "@/lib/market/server/fees";
-import { getExit, getLive } from "@/lib/market/server/horizon";
+import { getLive } from "@/lib/market/server/horizon";
 
 export const runtime="nodejs";
-const limits={live:perMinute(240),exit:perMinute(90),fees:perMinute(20),history:perMinute(120)};
+const limits={live:perMinute(240),fees:perMinute(20),history:perMinute(120)};
 
 export async function POST(request:Request) {
   const denied=rejectRequest(request);
@@ -18,7 +18,6 @@ export async function POST(request:Request) {
     if (request.signal.aborted) return json({message:"Request cancelled."},499);
     switch(input.kind) {
       case "live":return json(await getLive(input.blend,input.quotes));
-      case "exit":return json(await getExit(input.asset,input.sizes));
       case "fees":return json(await getFees(input.blend));
       case "history":return json(await getHistory(input.days,input.assets,input.usdReference));
     }

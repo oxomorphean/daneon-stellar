@@ -10,7 +10,6 @@ import { gather, join, levels, middle, summarize, type Bar } from "@/lib/trade/s
 import { findToken, listed, TOKENS } from "@/lib/trade/tokens";
 import { checkAnswer, tradeInput } from "@/lib/trade/types";
 import { px, signed } from "@/components/trade/parts";
-import { place } from "@/components/Workspace";
 import { StrKey } from "@stellar/stellar-sdk";
 
 const start=480_000*HOUR;
@@ -92,7 +91,7 @@ describe("Requests",()=>{
   });
   it("hides source errors",async()=>{
     vi.stubGlobal("fetch",vi.fn(async()=>new Response("<secret>",{status:500})));
-    const response=await send({kind:"facts",asset:"SHX"});
+    const response=await send({kind:"book",asset:"SHX",quote:"USDC"});
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("secret");
   });
@@ -129,13 +128,6 @@ describe("Ticket orders in the demo wallet",()=>{
 });
 
 describe("Pages and AI blocks",()=>{
-  it("reads the page from the address",()=>{
-    expect(place("/")).toEqual({at:"canvas"});
-    expect(place("/trade/aqua")).toEqual({at:"trade",token:"AQUA"});
-    expect(place("/trade/USDC")).toEqual({at:"trade"});
-    expect(place("/sign")).toEqual({at:"stage"});
-    expect(place("/toString")).toEqual({at:"canvas"});
-  });
   it("accepts the new blocks and only listed tokens",()=>{
     expect(checkBlock({id:"m",type:"market",title:"M"})).toMatchObject({sort:"volume",down:true,count:8,assets:[]});
     expect(checkBlock({id:"p",type:"price",title:"P",days:180,assets:["AQUA","SHX"]})).toMatchObject({assets:["AQUA","SHX"]});

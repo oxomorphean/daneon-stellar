@@ -7,16 +7,12 @@ import {
 import { runDemo, type RunAction } from "@/lib/demo/run";
 import { DEMO_KEY, serializeDemoWrite } from "@/lib/demo/storage";
 import { bind, quoteBranches } from "@/lib/market/bind";
-import { autoMarket, examplePlan } from "@/lib/market/intent";
 import { MAX_AGE } from "@/lib/market/types";
 import { units } from "@/lib/payments/amount";
 import { compile } from "@/lib/strategy/compiler";
-import { examples, initial, proposalPrompt, proposalPromptVi } from "@/lib/strategy/examples";
 import { parseOffline } from "@/lib/strategy/offline";
-import { separateComparison } from "@/lib/strategy/comparisons";
-import { verifyDrawing } from "@/lib/strategy/evidence";
 import type { Plan } from "@/lib/strategy/schema";
-import { hour, liveData, plan, step } from "./market-fixtures";
+import { examplePlan, examples, hour, initial, liveData, plan, step } from "./market-fixtures";
 
 const manual=(plan:Plan=initial):DemoInput=>({plan,market:false,drawing:compile(plan)});
 const live:DemoInput={plan:examplePlan,market:true,drawing:bind(examplePlan,liveData).drawing,live:liveData};
@@ -28,9 +24,9 @@ const read=(book:DemoBook)=>readBook(encodeBook(book));
 describe("Stellar paper wallet",()=>{
   it.each(examples)("can fund $label from a fresh demo wallet in both languages",async item=>{
     vi.spyOn(Date,"now").mockReturnValue(hour);
-    for (const text of [item.text,item.promptVi]) {
-      const draft=parseOffline(separateComparison(text).request);
-      const market=autoMarket(draft);
+    for (const text of [item.text,item.vi]) {
+      const draft=parseOffline(text);
+      const market=draft.steps.some(s=>s.kind==="swap" && !s.rate);
       const data=market ? {...liveData,quotes:[{...liveData.quotes[0],id:3}]} : undefined;
       const input={plan:draft,market,live:data,drawing:bind(draft,data).drawing};
       expect(draft.asset).toBe("USDC");
@@ -46,14 +42,6 @@ describe("Stellar paper wallet",()=>{
         expect(balance(end.inventory,"USDC","debt")).toBe(units("250"));
         expect(balance(end.inventory,"XLM")).toBe(units("1100.0000001"));
       }
-    }
-  });
-
-  it("keeps both AI starter budgets equal to the initial wallet",()=>{
-    for (const prompt of [proposalPrompt,proposalPromptVi]) {
-      const draft=verifyDrawing(prompt,examplePlan);
-      expect(draft.asset).toBe("USDC");
-      expect(units(draft.capital)).toBe(INITIAL_USDC);
     }
   });
 
@@ -170,7 +158,7 @@ describe("Stellar paper wallet",()=>{
       expect(request.quotes).toEqual([{from:"XLM",id:2,amount:"1100.0000001"}]);
       return {pool:null,at:hour,quotes:[{...request.quotes[0],at:hour,hops:1,received:"249.9999999"}]};
     },pinned.quotes);
-    const drawing=bind(pinned.plan,replies,undefined,pinned.quotes).drawing;
+    const drawing=bind(pinned.plan,replies,pinned.quotes).drawing;
     const done=settleDemoStep(book,{plan:draft,market:true,drawing,live:replies},2,"batch",hour);
     expect(balance(read(done).inventory,"USDC")).toBe(units("999.9999999"));
     expect(balance(done.inventory,"XLM")).toBe(0n);

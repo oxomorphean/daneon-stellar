@@ -1,5 +1,7 @@
 # Bàn giao backend: sơ đồ → giao dịch Stellar Testnet
 
+> **Cập nhật 27/12/2026:** `testnetSettlement` đã được viết và chạy thật trên Testnet. Cách bật, hash giao dịch và phần còn thiếu nằm trong [backend-status.md](backend-status.md). Tài liệu dưới đây giữ làm đặc tả. Các màn hình cũ được nhắc trong đó đã gỡ.
+
 Frontend đã có đủ màn hình. Việc còn lại là viết **một object** theo interface `TestnetSettlement` rồi gán vào `testnetSettlement` trong [testnet.ts](../src/lib/settlement/testnet.ts). Khi biến đó còn là `undefined`, ví thật chỉ kết nối để xem, còn mọi lệnh ghi vào ví demo.
 
 Mục tiêu đầu tiên: mở `/trade/XLM`, mua XLM bằng 100 USDC thử nghiệm, ký bằng Varial và nhận **một hash thật mở được trên explorer**.
@@ -8,7 +10,7 @@ Mục tiêu đầu tiên: mở `/trade/XLM`, mua XLM bằng 100 USDC thử nghi�
 
 ```sh
 npm run build
-DANEON_SETTLEMENT=rehearsal DANEON_MARKETS=auto npm run start:deepseek
+DANEON_SETTLEMENT=rehearsal npm run demo
 ```
 
 Bấm **Kết nối ví**, mở một lệnh rồi chọn tình huống ở cuối hộp thoại: thành công, từ chối ký, giá đổi, thiếu số dư, chưa mở token, Stellar từ chối, hết hạn, mất kết quả. Bản diễn tập [rehearsal.ts](../src/lib/settlement/rehearsal.ts) không dựng, ký hay gửi gì. Nó cũng là mẫu ngắn nhất cho đúng interface cần viết. Không dùng nó làm bằng chứng giao dịch.
@@ -30,7 +32,19 @@ Gán `testnetSettlement` xong và đặt `DANEON_TESTNET_WRITES=on` thì hộp k
 - `balances` (tùy chọn) trả số dư tiêu được theo mã token. Không có thì ô nhập không hiện số dư.
 - `TransactionReceipt.received` (tùy chọn) là số thực nhận. Không có thì biên nhận ghi "Nhận ít nhất".
 - Đóng hộp thoại khi ví đang mở sẽ hủy `signal`. Sau đó không được gửi gì nữa.
-- Lệnh chờ vẫn ghi vào ví demo cho tới khi viết `OfferService`.
+- Lệnh chờ XLM/USDC đã ký bằng ví Testnet, xem [backend-status.md](backend-status.md). Token khác ghi vào ví demo.
+
+## Chạy chiến lược trên bảng AI
+
+Nút **Chạy thử**, **Từng bước**, **Chạy batch** nằm ngay trên sơ đồ ở `/`. Chiến lược chỉ có XLM và USDC được ký bằng ví Testnet qua `testnetRuns`. Chiến lược khác chạy trên một ví demo riêng, trong bộ nhớ của tab, và lấy báo giá Stellar thật cho mỗi lần đổi.
+
+| Phần | File |
+| --- | --- |
+| Quy tắc từng bước, số dư và biên nhận (không mạng, không React) | [execute.ts](../src/lib/sim/execute.ts) |
+| Chạy, tạm dừng, chạy tiếp, giữ kết quả | [useRun.ts](../src/components/canvas/useRun.ts) |
+| Thanh nút và bảng biên nhận | [RunPanel.tsx](../src/components/canvas/RunPanel.tsx) |
+
+Phần dựng và gửi giao dịch nằm ở [runs.ts](../src/lib/settlement/runs.ts). Bước sau luôn tính theo `out` của bước trước. Bước DCA chỉ đặt lệnh đầu tiên.
 
 ## Các trang giao dịch: đã xong gì, còn nối gì
 
@@ -40,8 +54,8 @@ Mọi trang dưới đây chạy bằng dữ liệu Mainnet công khai và ví d
 | --- | --- | --- |
 | Khung, menu, chat dùng chung | [Shell.tsx](../src/components/Shell.tsx), [Chat.tsx](../src/components/canvas/Chat.tsx), [Workspace.tsx](../src/components/Workspace.tsx) | địa chỉ trang quyết định màn hình |
 | `/market` | [Market.tsx](../src/components/trade/Market.tsx) | `board` |
-| `/trade/<token>` | [TradePage.tsx](../src/components/trade/TradePage.tsx), [Ticket.tsx](../src/components/trade/Ticket.tsx), [Review.tsx](../src/components/trade/Review.tsx) | `candles`, `book`, `trades`, `quote`, `facts` |
-| `/earn` | [EarnPage.tsx](../src/components/trade/EarnPage.tsx) | `earn`, `series` |
+| `/trade/<token>` | `TradePage.tsx`, [Ticket.tsx](../src/components/trade/Ticket.tsx), [Review.tsx](../src/components/trade/Review.tsx) | `candles`, `book`, `trades`, `quote`, `facts` |
+| `/earn` | `EarnPage.tsx` | `earn`, `series` |
 | `/portfolio` | [PortfolioPage.tsx](../src/components/trade/PortfolioPage.tsx) | ví demo, `board`, `/api/wallet` |
 
 `POST /api/trade` nhận một trong các `kind` ở trên. Hình dạng câu hỏi và câu trả lời nằm trong [types.ts](../src/lib/trade/types.ts), phần đọc nguồn trong [server.ts](../src/lib/trade/server.ts). Đổi nguồn dữ liệu thì giữ nguyên hai schema đó, giao diện không phải sửa gì.
@@ -50,7 +64,7 @@ Mọi trang dưới đây chạy bằng dữ liệu Mainnet công khai và ví d
 
 1. **Nguồn dữ liệu riêng.** Máy chủ Horizon công khai chỉ cho khoảng 100 lượt đọc lịch sử giá trong 5 phút, tính theo địa chỉ IP. Bảng giá cần 37 lượt cho lần đọc đầu. Một người dùng thì đủ. Nhiều người xem nhiều token cùng lúc sẽ hết lượt: giá vẫn chạy, còn nến và mức đổi hiện "—". Đặt `DANEON_HORIZON_URL` trỏ tới nhà cung cấp riêng, hoặc lưu lịch sử vào cơ sở dữ liệu. Bộ nhớ đệm hiện nằm trong một tiến trình và mất khi khởi động lại.
 2. **Ký lệnh đổi.** Dựng `pathPaymentStrictSend` với `destMin` lấy từ `minimums`, mở trustline nếu thiếu, và tuân theo "Quy tắc an toàn bắt buộc" bên dưới. Phải lấy báo giá mới nếu báo giá cũ hơn 90 giây.
-3. **Lệnh chờ.** Viết một object theo `OfferService` trong [orders.ts](../src/lib/trade/orders.ts) thay cho `demoOffers`: `place` là `manageSellOffer` hoặc `manageBuyOffer`, `cancel` là cùng lệnh với số lượng 0, `list` trả bản chụp từ `/accounts/{id}/offers`. `list` phải trả cùng một mảng khi chưa có gì đổi, vì React so sánh theo tham chiếu.
+3. **Lệnh chờ. Đã xong cho XLM/USDC.** Cách làm: một object theo `OfferService` trong [orders.ts](../src/lib/trade/orders.ts) thay cho `demoOffers`: `place` là `manageSellOffer` hoặc `manageBuyOffer`, `cancel` là cùng lệnh với số lượng 0, `list` trả bản chụp từ `/accounts/{id}/offers`. `list` phải trả cùng một mảng khi chưa có gì đổi, vì React so sánh theo tham chiếu.
 4. **Lệnh dừng (cắt lỗ, chốt lời).** Stellar không có sẵn. AI hiện chỉ tính trước lãi, lỗ và nói rõ là chưa đặt được. Muốn làm thật cần một dịch vụ canh giá.
 5. **Gửi Blend.** Một lần gọi `submit` của pool Blend cho XLM hoặc USDC. EURC chưa có trong bộ dựng kế hoạch nên nút đang khóa.
 
@@ -71,11 +85,11 @@ Mọi trang dưới đây chạy bằng dữ liệu Mainnet công khai và ví d
 | Trình tự kết nối → chuẩn bị → ký → kiểm tra | [useTestnet.ts](../src/components/strategy/useTestnet.ts) |
 | Màn kiểm tra, ký, biên nhận, nhập địa chỉ | [Checkout.tsx](../src/components/strategy/Checkout.tsx) |
 | Bảng AI `/`: chat DeepSeek dựng giao diện | [Canvas.tsx](../src/components/canvas/Canvas.tsx), [blocks.ts](../src/lib/canvas/blocks.ts), [compose.ts](../src/lib/canvas/compose.ts) |
-| Màn ký `/sign`: mặt trời, dòng tiền, giữ để ký | [Stage.tsx](../src/components/stage/Stage.tsx), [scene.ts](../src/lib/strategy/scene.ts) |
-| Phòng mô phỏng `/sim`: khoản vay USDC thế chấp XLM | [Room.tsx](../src/components/sim/Room.tsx), [Sky.tsx](../src/components/sim/Sky.tsx), [loan.ts](../src/lib/sim/loan.ts), [sentence.ts](../src/lib/sim/sentence.ts) |
+| Màn ký `/sign`: mặt trời, dòng tiền, giữ để ký | `Stage.tsx`, `scene.ts` |
+| Phòng mô phỏng `/sim`: khoản vay USDC thế chấp XLM | `Room.tsx`, [Sky.tsx](../src/components/sim/Sky.tsx), [loan.ts](../src/lib/sim/loan.ts), [sentence.ts](../src/lib/sim/sentence.ts) |
 | Kết nối và ký bằng Varial, ví tạm | [sign.ts](../src/lib/stellar/sign.ts) |
 | Mẫu gửi, tra cứu, lưu hash trước khi gửi | [receipt.ts](../src/lib/stellar/receipt.ts), [pending.ts](../src/lib/stellar/pending.ts) |
-| Tạo tài khoản thử bằng Friendbot | [setup.ts](../src/lib/stellar/setup.ts) |
+| Tạo tài khoản thử bằng Friendbot | `setup.ts` |
 
 `buildPayments`, `verifyReceipt` và `pending.ts` hiện chỉ dành cho đúng hai người nhận DUSD ở `/testnet`. Hãy tham khảo cách làm và viết bản tổng quát trong `src/lib/settlement/`. Không sửa chúng, để trang đó và test cũ vẫn chạy.
 
@@ -124,7 +138,7 @@ Lỗi luôn ném bằng `SettlementError` với mã: `rejected`, `expired`, `cha
 - `ISSUER`, `SAC` và `POOL` trong [market/types.ts](../src/lib/market/types.ts) là của **Mainnet**. Testnet cần địa chỉ riêng, hãy tra tài liệu chính thức của Circle và Blend.
 - Giá trên sơ đồ lấy từ Mainnet hoặc do người dùng nhập. Testnet có giá khác và có thể thiếu thanh khoản. Để demo ổn định, nên phát hành USDC thử và tự đặt lệnh mua bán USDC/XLM.
 - CSP trong [next.config.ts](../next.config.ts) chỉ cho trình duyệt gọi Soroban RPC Testnet và Friendbot. Muốn dùng Horizon để tìm đường đổi tiền thì thêm địa chỉ đó hoặc gọi qua server.
-- `DANEON_TESTNET_WRITES=off` phải tắt được cả luồng mới. `npm run start:deepseek` đang mặc định là `off`.
+- `DANEON_TESTNET_WRITES=off` phải tắt được cả luồng mới. `npm run demo` mặc định bật ký Testnet.
 
 ## Thứ tự nên làm
 
@@ -137,7 +151,7 @@ Với bước 1, `prepare` ném `unavailable` nếu nhóm có lệnh chưa hỗ 
 
 ## Nghiệm thu
 
-- `npm run verify` và `npm run test:e2e` đều đạt. [checkout.spec.ts](../e2e/checkout.spec.ts) đang kiểm tra Testnet bị khóa, hãy sửa dòng đó khi bật.
+- `npm run verify` và `npm run test:e2e` đều đạt. `checkout.spec.ts` đang kiểm tra Testnet bị khóa, hãy sửa dòng đó khi bật.
 - Từ chối ký: không có gì được gửi, ký lại được.
 - Ngắt mạng ngay sau khi gửi: hiện "Đừng ký lại", không còn nút ký.
 - Đóng cửa sổ hoặc tải lại trang lúc đang chờ: mở lại phải thấy hash cũ và chưa ký được.
@@ -160,11 +174,11 @@ Với bước 1, `prepare` ném `unavailable` nếu nhóm có lệnh chưa hỗ 
 - Phí vay trên Blend chưa có dữ liệu nên hiện "chưa đo". Backend có thể thêm `borrow` vào phản hồi `fees`, giống `supply` và `withdraw`.
 - Lãi lỗ chưa trừ chênh lệch khi bán XLM về USDC. Đã có báo giá hai chiều ở `kind:"exit"` (xem dưới), có thể dùng để trừ phần này.
 
-## Đường thoát
+## Chi phí thoát lệnh (`/exit`)
 
 `/exit` gọi `POST /api/market` với `{kind:"exit",asset:"AQUA",sizes:["100","500","1000"]}`, tối đa 6 cỡ lệnh. Phần này đã chạy thật: [horizon.ts](../src/lib/market/server/horizon.ts) hỏi Horizon giá mua, rồi hỏi giá bán đúng số token vừa nhận. Chân nào không có đường đi thì trả `null`.
 
-- Màn hình: [Exit.tsx](../src/components/exit/Exit.tsx). Phép tính: [exit.ts](../src/lib/exit/exit.ts). Đọc câu: [sentence.ts](../src/lib/exit/sentence.ts).
+- Màn hình: `Exit.tsx`. Phép tính: `exit.ts`. Đọc câu: `sentence.ts`.
 - Token nằm trong `EXIT_ISSUERS` ở [types.ts](../src/lib/market/types.ts). Trước khi thêm, đối chiếu `home_domain` của tài khoản phát hành với `stellar.toml` của tên miền đó. VELO và BLND chưa có `home_domain` nên chưa thêm.
 - Horizon chỉ thấy sổ lệnh và pool gốc của Stellar. Việc đáng làm tiếp: thêm báo giá từ Aquarius và Soroswap trên Soroban, rồi lấy đường tốt hơn.
 - Mỗi lần hỏi tốn tối đa 12 yêu cầu Horizon. Có bộ nhớ đệm 20 giây và giới hạn 20 lượt mỗi phút cho cả máy chủ.

@@ -1,17 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useLanguage } from "@/lib/language";
-import { checkBlock, type Block } from "@/lib/canvas/blocks";
-import type { Order } from "@/lib/exit/exit";
-import type { Loan } from "@/lib/sim/loan";
-import type { Plan } from "@/lib/strategy/schema";
+import { checkBlock } from "@/lib/canvas/blocks";
 import type { Token } from "@/lib/trade/tokens";
-import { Pills } from "../trade/parts";
 import { ControlIcon } from "../strategy/ControlIcon";
-import { CompareBlock, ExitBlock, LoanBlock, loanOf, MarketBlock, orderOf, planOf, PlanBlock, PriceBlock, RatesBlock, SwapBlock, TokenBlock, ToolBlock } from "./blocks";
-import { useScenes } from "./scenes";
+import { CompareBlock, ExitBlock, LoanBlock, MarketBlock, PlanBlock, PriceBlock, RatesBlock, SwapBlock, TokenBlock, tokenBlocks, ToolBlock } from "./blocks";
+import type { Opening } from "./scenes";
+import { show } from "./parts";
 import { StrategyBlock } from "./Strategy";
 import { WalletBlock } from "./Wallet";
-import { named as nameIn, type CanvasModel, type Item, type Step } from "./useCanvas";
+import { named as nameIn, type CanvasModel, type Draft, type Item, type Step } from "./useCanvas";
 
 /** A half-width block with no neighbour takes the whole row. */
 function arrange(items:Item[]) {
@@ -25,14 +22,29 @@ function arrange(items:Item[]) {
   return wide;
 }
 
-export function Canvas({canvas,openLoan,openExit,openPlan,openToken,openMarket,openPortfolio}:{canvas:CanvasModel;openLoan:(loan:Loan)=>void;openExit:(order:Order)=>void;openPlan:(plan:Plan)=>void;openToken:(token:Token)=>void;openMarket:()=>void;openPortfolio:()=>void}) {
-  const {t}=useLanguage(), {items,turns,busy,coming,focus,step,setFocus,market,change,remove}=canvas;
-  // An example plays until it is touched. From then on its blocks belong to the person, under the same sentence.
-  const [mine,setMine]=useState(false), area=useRef<HTMLDivElement>(null);
-  const empty=!items.length, example=empty && !busy, opening=!turns.length && !busy && (empty || mine);
-  const play=useScenes(t,example,area);
-  function own(blocks:Block[]) { setMine(true);canvas.adopt(blocks); }
+const reach=(id:string)=>document.getElementById("block-"+id)?.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+
+export function Canvas({canvas,opening:{play,example,open:opening,own},area,openPortfolio}:{canvas:CanvasModel;opening:Opening;area:RefObject<HTMLDivElement|null>;openPortfolio:()=>void}) {
+  const {t}=useLanguage(), {items,busy,coming,focus,step,setFocus,market,change,remove}=canvas;
+  const empty=!items.length;
   function point(id:string,at?:Step) { if (example) own(play.blocks);setFocus(focus===id && !at ? undefined : id,at);document.getElementById("ask")?.focus({preventScroll:true}); }
+  // The first new block of an answer is brought into view when it lands below the fold.
+  const known=useRef(new Set<string>()), moved=useRef(false);
+  useEffect(()=>{
+    const made=items.find(i=>!known.current.has(i.block.id))?.block.id;
+    known.current=new Set(items.map(i=>i.block.id));
+    if (!busy) { moved.current=false;return; }
+    if (!made || moved.current) return;
+    moved.current=true;
+    if ((document.getElementById("block-"+made)?.getBoundingClientRect().top??0)>innerHeight*.5) reach(made);
+  },[items,busy]);
+  /** Blocks asked for from another block join the board, and the view moves to them. */
+  function grow(...values:Draft[]) {
+    if (empty) own(play.blocks);
+    canvas.add(...values);
+    setTimeout(()=>reach(values[0].id),60);
+  }
+  const openToken=(asset:Token)=>grow(...tokenBlocks(asset,t));
   const named=(words:string)=>nameIn(canvas.wallets,words);
   const shown=example ? play.blocks.map((block):Item=>({block,assumed:false,touched:0,before:play.before.get(block.id)})) : items, wide=arrange(shown);
 
@@ -44,34 +56,27 @@ export function Canvas({canvas,openLoan,openExit,openPlan,openToken,openMarket,o
     }};
     switch(block.type) {
       case "loan":return <LoanBlock block={block} {...props}/>;
-      case "exit":return <ExitBlock block={block} {...props}/>;
+      case "exit":return <ExitBlock block={block} {...props} add={grow}/>;
       case "compare":return <CompareBlock block={block} {...props}/>;
       case "price":return <PriceBlock block={block} {...props}/>;
       case "rates":return <RatesBlock block={block} {...props}/>;
-      case "plan":return <PlanBlock block={block} {...props} sign={openPlan}/>;
-      case "wallet":return <WalletBlock block={block} read={canvas.wallets[block.wallet]} refresh={()=>void canvas.readWallet(block.wallet,canvas.wallets[block.wallet].address)} change={props.change} add={canvas.add}/>;
+      case "plan":return <PlanBlock block={block} {...props} openPortfolio={openPortfolio}/>;
+      case "wallet":return <WalletBlock block={block} read={canvas.wallets[block.wallet]} refresh={()=>void canvas.readWallet(block.wallet,canvas.wallets[block.wallet].address)} change={props.change} add={grow}/>;
       case "market":return <MarketBlock block={block} {...props} open={openToken}/>;
       case "token":return <TokenBlock block={block} {...props}/>;
       case "swap":return <SwapBlock key={block.asset+block.side} block={block} {...props} portfolio={openPortfolio}/>;
-      case "strategy":return <StrategyBlock block={block} before={before} {...props} step={focus===block.id ? step?.id : undefined} pick={at=>at ? point(block.id,at) : setFocus(undefined)} add={value=>{if (empty) own(play.blocks);canvas.add(value);}}/>;
+      case "strategy":return <StrategyBlock sample={example} openPortfolio={openPortfolio} block={block} before={before} {...props} step={focus===block.id ? step?.id : undefined} pick={at=>at ? point(block.id,at) : setFocus(undefined)} own={()=>{if (empty) own(play.blocks);}} demo={example ? play.ran : undefined} add={grow}/>;
       case "tool":return <ToolBlock block={block} {...props}/>;
     }
   }
-  const expand=(block:Block)=>block.type==="loan" ? ()=>openLoan(loanOf(block)) : block.type==="exit" ? ()=>openExit(orderOf(block)) : block.type==="plan" ? ()=>openPlan(planOf(block)) :
-    block.type==="market" ? openMarket : block.type==="token" || block.type==="swap" ? ()=>openToken(block.asset) : undefined;
   return <div ref={area} className="canvas-area">
       <h1 className="visually-hidden">{t("Bảng AI","AI canvas")}</h1>
-      {opening && <header className="opening">
-        <p className="opening-ask"><span className="visually-hidden">{play.full}</span><span aria-hidden="true">{play.words}<i/></span></p>
-        <div><span>{t("Ví dụ","Examples")}</span><Pills label={t("Ví dụ","Examples")} value={play.n} options={play.names.map((name,i)=>[i,name] as const)} pick={n=>{if (!empty) canvas.clear();setMine(false);play.pick(n);}}/>
-          {example && <button type="button" onClick={play.toggle} aria-label={play.playing ? t("Dừng ví dụ","Pause examples") : t("Chạy ví dụ","Play examples")}><ControlIcon name={play.playing ? "pause" : "play"} size={16}/></button>}</div></header>}
       <section className="board" data-opening={opening} aria-label={t("Các khối","Blocks")} aria-busy={busy}>
         {shown.map(item=>{const {block,assumed,touched}=item;return <article key={block.id} id={"block-"+block.id} className="block" data-type={block.type} data-wide={wide.has(block.id)} data-focus={focus===block.id}>
           <i key={touched} className="block-flash" aria-hidden="true"/>
-          <header><h2>{named(block.title) || t("Thị trường","Markets")}</h2>{assumed && <span title={t("Bạn chưa nói con số này. Kéo để đổi.","You did not give this figure. Drag to change it.")}>{t("Số do AI chọn","AI picked figures")}</span>}
+          <header><h2>{named(block.title) || t("Thị trường","Markets")}</h2>{block.type==="strategy" && <small>{show(block.amount)+" "+block.asset+" · "+block.days+t(" ngày","d")+(block.legs.some(l=>l.kind==="supply") ? " · Blend" : "")}</small>}{assumed && <span title={t("Giá trị mặc định do AI đặt. Kéo để đổi.","Default set by AI. Drag to change it.")}>{t("Giả định của AI","AI assumption")}</span>}
             {!empty || play.ready ? <div>
-              <button type="button" aria-pressed={focus===block.id} disabled={busy} onClick={()=>point(block.id)} aria-label={t("Sửa bằng lời: ","Edit by chat: ")+named(block.title)} title={t("Sửa bằng lời","Edit by chat")}><ControlIcon name="chat" size={17}/></button>
-              {expand(block) && <button type="button" onClick={expand(block)} aria-label={t("Mở rộng: ","Expand: ")+named(block.title)} title={t("Mở rộng","Expand")}><ControlIcon name="external" size={17}/></button>}
+              <button type="button" aria-pressed={focus===block.id} disabled={busy} onClick={()=>point(block.id)} aria-label={t("Sửa với AI: ","Edit with AI: ")+named(block.title)} title={t("Sửa với AI","Edit with AI")}><ControlIcon name="chat" size={17}/></button>
               {!empty && <button type="button" disabled={busy} onClick={()=>remove(block.id)} aria-label={t("Bỏ: ","Remove: ")+named(block.title)} title={t("Bỏ","Remove")}><ControlIcon name="close" size={17}/></button>}</div> : null}</header>
           {inside(item)}</article>;})}
         {example && play.waiting.map(b=><div key={b.id} className="block block-ghost" data-type={b.type} data-wide={play.waiting.length===1 && !play.blocks.length} aria-hidden="true"><i/><i/><i/></div>)}

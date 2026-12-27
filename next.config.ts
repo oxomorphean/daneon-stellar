@@ -15,7 +15,7 @@ const config: NextConfig = {
         {
           key: "Content-Security-Policy",
           value: "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; " +
-            "connect-src 'self' https://soroban-testnet.stellar.org https://friendbot.stellar.org" +
+            "connect-src 'self' https://soroban-testnet.stellar.org https://friendbot.stellar.org https://horizon-testnet.stellar.org" +
             (process.env.NODE_ENV === "development" ? " ws://127.0.0.1:* ws://localhost:*" : ""),
         },
       ],

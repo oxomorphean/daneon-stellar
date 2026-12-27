@@ -8,7 +8,6 @@ import { checkPlan, MAX_STEPS, planSchema, type Plan } from "../strategy/schema"
 // Adapted from DaNeon's strategy-runs, demo/run, inventory, settle and reconcile.
 // The only unit here is a Stellar asset atom. No floating point or USD equivalence.
 export type StrategyRunMode = "step-by-step" | "batch";
-export type StrategyStepExecState = "pending" | "simulated" | "executed" | "blocked" | "error";
 export const MAX_STRATEGY_RUNS = 40;
 export const INITIAL_USDC = units("1000");
 

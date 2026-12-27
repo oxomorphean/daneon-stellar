@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decimal, formatted, MAX_AMOUNT, units } from "../src/lib/payments/amount";
 import { alternative, checkPayments, MAX_FEE } from "../src/lib/payments/check";
 import { STARTING_PLAN as initial } from "../src/lib/payments/plan";
-import { SAMPLE } from "../src/lib/payments/sample";
+import { SAMPLE } from "./fixtures";
 
 const corrected = { ...initial, binh: units("250") };
 

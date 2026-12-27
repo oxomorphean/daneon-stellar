@@ -38,23 +38,6 @@ export const planSchema = z.strictObject({
   widgets: z.array(z.enum(panels)).max(panels.length),
 });
 export type Plan = z.infer<typeof planSchema>;
-export const questionContext=z.strictObject({
-  steps:z.array(z.enum(actions)).min(1).max(MAX_STEPS),
-  selected:z.int().min(0).max(MAX_STEPS).nullable(),
-}).refine(c=>c.selected===null || c.selected<=c.steps.length);
-export type QuestionContext=z.infer<typeof questionContext>;
-export const topics=["flow","reserve","lend","borrow","swap","pool","dca","pay","risk","fees","help","unavailable"] as const;
-export const topicResult=z.strictObject({topic:z.enum(topics)});
-export const requestSchema = z.union([z.strictObject({
-  text: z.string().trim().min(1).max(MAX_TEXT),
-  provider: z.enum(["device","remote","deepseek"]),
-  market: z.literal(true).optional(),
-}),z.strictObject({
-  text:z.string().trim().min(1).max(MAX_TEXT),
-  provider:z.literal("deepseek"),
-  context:questionContext,
-})]);
-
 export function guardPrompt(raw: string) {
   const text = raw.normalize("NFC").trim();
   if (!text || text.length > MAX_TEXT) throw new PlanError("Describe a strategy in up to 750 characters.");

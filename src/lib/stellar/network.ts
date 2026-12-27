@@ -12,11 +12,6 @@ export function requirePayment(condition: unknown, message: string): asserts con
   if (!condition) throw new PaymentError(message);
 }
 
-export function readableFailure(error: unknown) {
-  return error instanceof PaymentError ? error.message :
-    "Could not verify the Stellar Testnet response. Check your connection and try again.";
-}
-
 export function nowSeconds() {
   return Math.floor(Date.now() / 1000);
 }

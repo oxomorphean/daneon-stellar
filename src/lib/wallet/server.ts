@@ -2,7 +2,7 @@ import { StrKey } from "@stellar/stellar-sdk/base";
 import { z } from "zod";
 import { readJSON } from "../intent/http";
 import { decimal, units } from "../payments/amount";
-import { EXIT_ISSUERS, fresh, ISSUER, MarketError, requireData } from "../market/types";
+import { TOKEN_ISSUERS, fresh, ISSUER, MarketError, requireData } from "../market/types";
 import { getPositions } from "../market/server/blend";
 import { batches, cached, HORIZON, request, sourced } from "../market/server/transport";
 import { walletSchema, type Holding, type Wallet } from "./wallet";
@@ -43,7 +43,7 @@ async function readAccount(address:string,signal:AbortSignal) {
   return data;
 }
 
-const known=(asset:Asset)=>asset.issuer===null || asset.code==="USDC" && asset.issuer===ISSUER || (EXIT_ISSUERS as Record<string,string|null>)[asset.code]===asset.issuer;
+const known=(asset:Asset)=>asset.issuer===null || asset.code==="USDC" && asset.issuer===ISSUER || (TOKEN_ISSUERS as Record<string,string|null>)[asset.code]===asset.issuer;
 
 async function load(address:string,signal:AbortSignal):Promise<Wallet> {
   const [data,head,positions]=await Promise.all([readAccount(address,signal),

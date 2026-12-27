@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/canvas/route";
-import { assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent } from "@/lib/canvas/blocks";
+import { askSchema, assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent } from "@/lib/canvas/blocks";
 import { compose, objects } from "@/lib/canvas/compose";
-import { suggestions } from "@/components/canvas/Chat";
+import { offline } from "@/components/canvas/Chat";
 import { scenes, script } from "@/components/canvas/scenes";
 import { parse } from "@/lib/canvas/expr";
 import { composeLocally } from "@/lib/canvas/local";
@@ -51,8 +51,9 @@ describe("Blocks",()=>{
   });
   it("answers three kinds of question without a model",()=>{
     expect(composeLocally("Thế chấp 10000 XLM, vay 40%, giá rơi 30% thì sao?",true)).toMatchObject({type:"loan",xlm:10000,ltv:40,shock:-30});
-    expect(composeLocally("Mua 5000 USDC SHX rồi bán lại thì mất bao nhiêu?",true)).toMatchObject({type:"exit",asset:"SHX",amount:5000});
-    expect(composeLocally("Có 1000 USDC, gửi 60% vào Blend, đổi 25% sang XLM và giữ phần còn lại.",true)).toMatchObject({type:"plan",capital:"1000"});
+    expect(composeLocally("Mua 5000 USDC SHX rồi bán lại thì mất bao nhiêu?",true)).toMatchObject({type:"exit",asset:"SHX",amount:5000,unit:"USDC"});
+    expect(composeLocally("Thoát 200,000 AQUA, lỗ tối đa 1%",true)).toMatchObject({type:"exit",asset:"AQUA",amount:200_000,unit:"token",limit:1});
+    expect(composeLocally("Có 1000 USDC, gửi 60% vào Blend, đổi 25% sang XLM và giữ phần còn lại.",true)).toMatchObject({type:"strategy",amount:1000,asset:"USDC"});
     expect(composeLocally("xin chào",true)).toBeUndefined();
   });
   it("recognizes secrets",()=>{
@@ -82,6 +83,36 @@ describe("Composing with DeepSeek",()=>{
   }
   afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 
+  it("passes an adopted opening strategy and anonymised positions to an edit",async()=>{
+    const block=scenes((_,en)=>en)[0].blocks[0];
+    const input=askSchema.parse({...ask,text:"Halve this hedge",blocks:[block],positions:[{kind:"debt",coin:"USDC",amount:"2.5"}],ran:[{id:block.id,done:1,total:7}]});
+    const {sent}=await run(input,lines({say:"Adjust the hedge."},{put:block}));
+    const text=sent(0).messages.at(-1)!.content;
+    expect(text).toContain("CANVAS "+JSON.stringify([block]));
+    expect(text).toContain("POSITIONS "+JSON.stringify(input.positions));
+    expect(text).toContain("RAN "+JSON.stringify(input.ran));
+    for (const positions of [[{...input.positions![0],address:"x"}],Array(7).fill(input.positions![0]),[{kind:"debt",coin:"XLM",amount:"1e4"}]])
+      expect(askSchema.safeParse({...input,positions}).success).toBe(false);
+    expect(askSchema.safeParse({...input,ran:[{id:"x",done:2,total:1}]}).success).toBe(false);
+  });
+  it("drops numeric claims and constant outputs without discarding the working tool",async()=>{
+    for (const say of ["XLM costs 0.45 USDC","Lãi suất là 8%","I closed your position.","Lãi suất tám phần trăm"]) {
+      const {out}=await run(ask,lines({say},{put:{...tool,outputs:[...tool.outputs,{label:"Price",expr:"42"},{label:"APR",expr:"weekly*0+8"}]}},{put:loan}));
+      expect(out.some(e=>e.type==="say")).toBe(false);
+      expect(out.filter(e=>e.type==="put")).toMatchObject([{block:{outputs:tool.outputs}},{block:{id:"loan"}}]);
+    }
+  });
+
+  it("lets the model repeat the person's own figures and nothing else",async()=>{
+    const own={...ask,text:"Thế chấp 10000 XLM, vay 40%"};
+    const said=async(say:string)=>(await run(own,lines({say},{put:loan}))).out.some(e=>e.type==="say");
+    expect(await said("Vay 40% trên 10000 XLM qua Blend.")).toBe(true);
+    expect(await said("Vay USDC trên Blend, giữ phần còn lại.")).toBe(true);
+    expect(await said("So theo % thay đổi từ cùng một mốc.")).toBe(true);
+    expect(await said("Vay 45% trên 10000 XLM.")).toBe(false);
+    expect(await said("Đã ký 10000 XLM.")).toBe(false);
+  });
+
   it("reads objects out of text that is still arriving",()=>{
     const reader=objects();
     expect(reader.push('```json\n{"say":"a } \\" {"}')).toEqual(['{"say":"a } \\" {"}']);
@@ -93,6 +124,22 @@ describe("Composing with DeepSeek",()=>{
     expect(out.map(e=>e.type)).toEqual(["say","start","put","start","put","done"]);
     expect(out[2]).toMatchObject({block:{id:"loan",days:30}});
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("reports a refused block instead of only talking about it",async()=>{
+    const other={id:"x",type:"exit",title:"Exit",asset:"AQUA",amount:50_000,unit:"token",limit:1}, input={...ask,text:"I hold 50,000 USTRY, get me out"};
+    await expect(run(input,lines({say:"Exit cost of the position."},{put:other}),lines({put:other}))).rejects.toThrow("AI could not build this");
+    const {out}=await run(input,lines({say:"Exit cost of the position."},{put:other}),lines({put:{...other,asset:"USTRY"}}));
+    expect(out.filter(e=>e.type==="put")).toMatchObject([{block:{asset:"USTRY",amount:50_000}}]);
+  });
+  it("knows a sample from the person's own work",async()=>{
+    const block=scenes((_,en)=>en)[0].blocks[0], input=askSchema.parse({...ask,text:"Compare exits",blocks:[block],sample:true});
+    const {out,sent}=await run(input,lines({say:"Here."},{put:block},{put:loan}));
+    expect(sent(0).messages.at(-1)!.content).toContain("SAMPLE");
+    expect(out.flatMap(e=>e.type==="put" ? [e.block.id] : [])).toEqual(["loan"]);
+    const {out:edited}=await run(input,lines({say:"Here."},{put:{...block,shock:-20}}));
+    expect(edited.filter(e=>e.type==="put")).toHaveLength(1);
+    const {sent:own}=await run({...input,sample:undefined},lines({say:"Here."},{put:loan}));
+    expect(own(0).messages.at(-1)!.content).not.toContain("\nSAMPLE");
   });
   it("repairs a broken block once and never lets it through unchecked",async()=>{
     const {out,sent,fetcher}=await run(ask,lines({say:"Here."},{put:{...loan,ltv:400}}),lines({put:loan}));
@@ -114,7 +161,7 @@ describe("Composing with DeepSeek",()=>{
   describe("route",()=>{
     const post=(body:unknown,headers:Record<string,string>={})=>POST(new Request("http://127.0.0.1:3401/api/canvas",{method:"POST",body:JSON.stringify(body),
       headers:{"Content-Type":"application/json",host:"127.0.0.1:3401",origin:"http://127.0.0.1:3401",...headers}}));
-    beforeEach(()=>{for (const name of ["DANEON_STRATEGY_ENDPOINT","DANEON_STRATEGY_MODEL","DANEON_STRATEGY_KEY","DEEPSEEK_MODEL"]) vi.stubEnv(name,"");vi.stubEnv("DEEPSEEK_API_KEY","unit-key");});
+    beforeEach(()=>{for (const name of ["DEEPSEEK_MODEL"]) vi.stubEnv(name,"");vi.stubEnv("DEEPSEEK_API_KEY","unit-key");});
     it("refuses other sites, secrets and bad requests before calling the model",async()=>{
       const fetcher=vi.fn();vi.stubGlobal("fetch",fetcher);
       expect((await post(ask,{origin:"https://evil.example"})).status).toBe(403);
@@ -138,7 +185,7 @@ describe("Composing with DeepSeek",()=>{
 
 describe("The opening",()=>{
   it("suggests only what works without a model",()=>{
-    for (const pair of suggestions("canvas","XLM",false)) pair.forEach((words,i)=>expect(composeLocally(words,i===0),words).toBeDefined());
+    for (const pair of offline) pair.forEach((words,i)=>expect(composeLocally(words,i===0),words).toBeDefined());
   });
   it("keeps every example valid from its first figure to its last",()=>{
     for (const say of [(vi:string)=>vi,(_:string,en:string)=>en]) for (const scene of scenes(say))

@@ -22,6 +22,16 @@ async function model(page:Page,...answers:object[][]) {
   });
   return sent;
 }
+// What selling returns, so no test depends on the network: SHX loses 4.94%, everything else 0.02%.
+const sales=(page:Page)=>page.route("**/api/trade",route=>{
+  const ask=route.request().postDataJSON();
+  if (ask.kind!=="exit") return route.fulfill({status:502,json:{message:"The market source did not respond."}});
+  return route.fulfill({json:{at:Date.now(),asset:ask.asset,rate:.5,rows:ask.sizes.map((size:string)=>{
+    const sold=ask.unit==="token" ? Number(size) : Number(size)/.5, kept=ask.asset==="SHX" ? .9506 : ask.asset==="USDY" ? Math.min(1,1000/sold) : .9998;
+    return {size,sold:String(sold),received:String(Number((sold*.5*kept).toFixed(7))),via:["XLM"]};})}});
+});
+const openPortfolio=async(page:Page)=>{await page.locator(".account summary").click();await page.locator(".account-foot").getByRole("button",{name:"Danh mục"}).click();};
+const live=(page:Page)=>page.locator(".canvas-live").click();
 const put=(value:object)=>({type:"put",block:value}), words=(text:string)=>({type:"say",text}), done={type:"done"};
 
 test.describe("The AI canvas",()=>{
@@ -30,16 +40,17 @@ test.describe("The AI canvas",()=>{
 
   test("builds blocks from a question, then edits the same block",async({page})=>{
     const sent=await model(page,[words("Kéo giá xuống để thử."),put(loan),put(compare),done],[words("Đã đổi."),put({...loan,ltv:55}),done]);
-    await page.goto(home);
+    await sales(page);await page.goto(home);
     await expect(page.getByText("DeepSeek",{exact:true})).toBeVisible();
-    await expect(block(page,"ex_neutral")).toBeVisible();
+    await expect(block(page,"ex_basket")).toBeVisible();
     await say(page,"Thế chấp 10000 XLM, vay 40%, giá rơi 30%, so với phí thoát 5000 USDC");
-    await expect(block(page,"loan").locator(".verdict")).toHaveText("Vẫn trụ được");
-    await expect(block(page,"ex_neutral")).toHaveCount(0);
+    await expect(block(page,"loan").locator(".verdict")).toHaveText("An toàn");
+    await expect(block(page,"ex_basket")).toHaveCount(0);
+    await live(page);
     await expect(page.getByTestId("bar-SHX")).toContainText("4.94%");
     await expect(page.locator(".bars li").first()).toHaveAttribute("data-testid","bar-XLM");
-    await expect(page.getByText("Số do AI chọn")).toHaveCount(0);
-    await block(page,"loan").getByRole("button",{name:/^Sửa bằng lời/}).click();
+    await expect(page.getByText("Giả định của AI")).toHaveCount(0);
+    await block(page,"loan").getByRole("button",{name:/^Sửa với AI/}).click();
     await expect(page.locator(".chat-focus")).toContainText("Vay 40%");
     await say(page,"vay 55%");
     await expect(block(page,"loan").locator(".verdict")).toHaveText("Bị thanh lý");
@@ -47,36 +58,129 @@ test.describe("The AI canvas",()=>{
     expect(sent[1].turns).toHaveLength(2);
     await expect(page.locator(".board > .block")).toHaveCount(2);
     await page.getByRole("button",{name:"Hoàn tác"}).click();
-    await expect(block(page,"loan").locator(".verdict")).toHaveText("Vẫn trụ được");
+    await expect(block(page,"loan").locator(".verdict")).toHaveText("An toàn");
   });
 
-  test("opens on a finished strategy, plays its story and hands it over on touch",async({page})=>{
-    const sent=await model(page,[words("Đã đổi."),put({...strategy,id:"ex_neutral"}),done]);
+  test("opens on a strategy over many tokens, plays its story and hands it over on touch",async({page})=>{
+    const sent=await model(page,[words("Đã đổi."),put({...strategy,id:"ex_basket"}),done]);
     await page.goto(home);
-    const made=block(page,"ex_neutral"), health=made.getByTestId("desk-health");
-    await expect(page.locator(".opening-ask")).toContainText("Có 2,000 USDC");
-    await expect(made.locator(".strat-node")).toHaveCount(5);
+    const made=block(page,"ex_basket");
+    await expect(page.locator(".chat-ask").first()).toContainText("Rổ BTC, ETH, DCA AQUA");
+    await expect(made.locator(".strat-node")).toHaveCount(8);
     await expect(page.locator(".market")).toHaveCount(0);
-    // Untouched, the next sentences move the price until the loan breaks.
-    await expect(made.locator(".strat-alert")).toContainText("Bị thanh lý",{timeout:25_000});
-    await expect(made.locator(".strat-node[data-bad=true]")).toHaveCount(2);
-    await made.getByRole("slider",{name:"Giá XLM đổi"}).fill("-10");
-    await expect(made.locator(".strat-alert")).toHaveCount(0);
-    await expect(health).toHaveText(/^1\.5/);
-    await made.getByRole("button",{name:/^Sửa bằng lời/}).click();
+    // Untouched, the sample moves the market, edits the hedge and then runs every step.
+    await expect(page.locator(".chat-turn .facts").last()).toContainText("→",{timeout:15_000});
+    await expect(made.locator(".strat-node[data-run=done]")).toHaveCount(8,{timeout:30_000});
+    await made.getByRole("slider",{name:"Giá BTC"}).fill("-10");
+    await expect(made.locator(".strat-node[data-run]")).toHaveCount(0);
+    await made.getByRole("button",{name:/^Sửa với AI/}).click();
     await say(page,"đổi sang vay 45%");
-    await expect(page.locator(".opening")).toHaveCount(0);
-    expect(sent[0]).toMatchObject({focus:"ex_neutral",blocks:[{id:"ex_neutral",shock:-10}]});
+    await expect(page.locator(".opening, .chat-tag")).toHaveCount(0);
+    expect(sent[0]).toMatchObject({focus:"ex_basket",blocks:[{id:"ex_basket",moves:{BTC:-10}}]});
+  });
+
+  test("changes the example on screen from the very first message, and drops it for a new subject",async({page})=>{
+    const sent=await model(page,[words("Đã giảm."),put({...strategy,id:"ex_basket",title:"Rổ BTC / ETH có hedge"}),done],[words("Đã thêm."),put(compare),done]);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(home);
+    await expect(block(page,"ex_basket")).toBeVisible();
+    await say(page,"giảm một nửa hedge");
+    await expect(block(page,"ex_basket").locator("header")).toContainText("10,000 XLM");
+    expect(sent[0].blocks).toMatchObject([{id:"ex_basket",amount:5000}]);
+    await page.reload();
+    await say(page,"so phí thoát SHX và XLM");
+    await expect(block(page,"cmp")).toBeVisible();
+    await expect(block(page,"ex_basket")).toHaveCount(0);
   });
 
   test("shows each example at once when asked, without motion if preferred",async({page})=>{
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.goto(home);
-    await expect(block(page,"ex_neutral")).toBeVisible();
-    for (const [name,id] of [["Vay làm thanh khoản","ex_pool"],["Đòn bẩy","ex_loop"],["Bán khống","ex_short"],["Vào lệnh","ex_risk"],["Trung hòa giá","ex_neutral"]]) {
+    await expect(block(page,"ex_basket")).toBeVisible();
+    for (const [name,id] of [["Hedge XLM","ex_cover"],["Thoát USDY","ex_exit"],["Rổ BTC / ETH","ex_basket"]]) {
       await page.locator(".opening").getByRole("button",{name,exact:true}).click();
       await expect(block(page,id)).toBeVisible();
     }
+  });
+
+  test("keeps to one screen",async({page})=>{
+    await page.goto(home);
+    await expect(block(page,"ex_basket")).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    expect(await page.locator(".canvas a[href^='/']").count()).toBe(0);
+  });
+
+  test("finds how much can be sold and turns it into an order",async({page})=>{
+    await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1}),done]);
+    await sales(page);await page.goto(home);
+    await say(page,"Thoát 10,000 USDY, lỗ tối đa 1%");
+    const made=block(page,"out");
+    await expect(made.getByRole("button",{name:"Lấy giá thật"})).toBeVisible();
+    await live(page);
+    await expect(made.getByTestId("exit-cost")).toHaveText("\u221290.00%");
+    await expect(made.getByTestId("exit-got")).toHaveText("Bán 10,000 USDY, nhận 500 USDC");
+    await expect(made.getByTestId("exit-lost")).toContainText("4,500");
+    await expect(made.getByTestId("exit-best")).toContainText("1,000 USDY");
+    await made.getByRole("button",{name:"Bán trước 1,000 USDY"}).click();
+    await expect(made.getByTestId("exit-cost")).toHaveText("\u22120.00%");
+    await made.getByRole("button",{name:"Đặt lệnh bán 1,000 USDY"}).click();
+    await expect(block(page,"sell_usdy").getByRole("textbox",{name:"Bạn trả, USDY"})).toHaveValue("1000");
+    await expect(page).toHaveURL(home);
+  });
+
+  test("lists the ways out of a loan at the stated debt",async({page})=>{
+    await model(page,[put({...loan,id:"go",title:"Gỡ khoản vay",xlm:20000,debt:1300,shock:0,controls:["shock"],show:["rescue","numbers","scene"]}),done]);
+    await page.goto(home);
+    await say(page,"Khoản vay 20,000 XLM thế chấp, nợ 1,300 USDC, gỡ thế nào?");
+    const ways=block(page,"go").getByRole("region",{name:"Lối thoát"});
+    await expect(block(page,"go").locator(".stats")).toContainText("1,300.00 USDC");
+    await expect(ways.getByTestId("way-close")).toContainText("XLM");
+    await expect(ways.locator("li")).not.toHaveCount(0);
+  });
+
+  const basket={...strategy,id:"ro",title:"Rổ BTC / ETH",amount:1000,asset:"USDC",show:["numbers","graph","payoff","parts","shocks","steps"],metrics:[],
+    legs:[{...leg("btc","buy",["wallet",50]),to:"BTC"},{...leg("eth","buy",["wallet",30]),to:"ETH"},leg("cash","keep",["wallet",20])]};
+  test("runs a strategy as a dry run, one step at a time and as a batch",async({page})=>{
+    await model(page,[words("Đây."),put(basket),done]);
+    await page.goto(home);
+    await say(page,"Chia 1000 USDC vào BTC, ETH");
+    const made=block(page,"ro"), press=(name:string)=>made.locator(".run").getByRole("button",{name,exact:true}).click(), ran=made.locator(".strat-node[data-run=done]"), rows=made.locator(".run-log li");
+    await press("Chạy thử");
+    await expect(made.getByText("Kết quả chạy thử, số dư chưa đổi")).toBeVisible();
+    await expect(rows).toHaveCount(3);await expect(ran).toHaveCount(0);
+    await press("Từng bước");
+    await expect(ran).toHaveCount(2);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("−500 USDC");
+    // A changed scenario keeps the run. A changed plan starts a new one.
+    await made.getByRole("slider",{name:"Toàn thị trường"}).fill("-20");
+    await expect(rows).toHaveCount(1);
+    await press("Tiếp tục batch");
+    await made.getByRole("button",{name:"Tạm dừng"}).click();
+    await expect(made.getByText(/^Đã chạy [12]\/3/)).toBeVisible();
+    await press("Tiếp tục batch");
+    await expect(made.getByText("Hoàn tất 3/3")).toBeVisible();
+    await expect(rows).toHaveCount(3);
+    await openPortfolio(page);
+    await expect(page.getByTestId("run-ro")).toContainText("3/3 bước");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".drawer")).toHaveCount(0);
+    await expect(made.getByText("Hoàn tất 3/3")).toBeVisible();
+    await press("Chạy lại");
+    await expect(ran).toHaveCount(0);
+  });
+
+  test("moves one token apart from the rest",async({page})=>{
+    await model(page,[words("Đây."),put(basket),done]);
+    await page.goto(home);
+    await say(page,"Chia 1000 USDC vào BTC, ETH");
+    const made=block(page,"ro"), pnl=made.getByTestId("desk-pnl");
+    await made.getByRole("slider",{name:"Toàn thị trường"}).fill("-10");
+    await expect(pnl).toContainText("−80");
+    await made.getByRole("slider",{name:"Giá BTC"}).fill("20");
+    await expect(pnl).toContainText("+70");
+    await made.getByRole("slider",{name:"Toàn thị trường"}).fill("10");
+    await expect(pnl).toContainText("+80");
   });
 
   test("draws a strategy, edits one step by words and keeps the old line to compare",async({page})=>{
@@ -90,18 +194,18 @@ test.describe("The AI canvas",()=>{
     await expect(made.locator("[data-made=true]")).toContainText("Lãi vay ròng");
     // Every panel follows one price.
     await made.getByRole("button",{name:"−50%"}).click();
-    await expect(made.locator(".strat-alert")).toContainText("Bị thanh lý");
-    await expect(node("Gửi Blend")).toContainText("bị thanh lý");
+    await expect(made.locator(".strat-alert")).toContainText("Thanh lý");
+    await expect(node("Gửi Blend")).toContainText("Thanh lý");
     const lost=await pnl.textContent();
-    await made.getByRole("button",{name:"Giảm vay cho trụ được"}).click();
+    await made.getByRole("button",{name:"Hạ LTV về mức an toàn"}).click();
     await expect(made.locator(".strat-alert")).toHaveCount(0);
     await expect(pnl.locator("s")).toHaveText(lost!.replace(" USDC",""));
-    await expect(made.locator(".payoff-key")).toContainText("Trước khi sửa");
+    await expect(made.locator(".payoff-key")).toContainText("Bản trước");
     await page.getByRole("button",{name:"Hoàn tác"}).click();
     await expect(made.locator(".strat-alert")).toBeVisible();
     await node("Vay USDC").click();
     await expect(made.locator(".strat-step")).toContainText("Lãi vay");
-    await made.locator(".strat-step").getByRole("button",{name:"Sửa bằng lời"}).click();
+    await made.locator(".strat-step").getByRole("button",{name:"Sửa với AI"}).click();
     await expect(page.locator(".chat-focus")).toContainText("Vay USDC");
     await say(page,"ít thôi");
     await expect(node("Vay USDC")).toContainText("184 USDC");
@@ -110,7 +214,7 @@ test.describe("The AI canvas",()=>{
     // Shares from one source stay within the whole.
     await node("Pool").click();
     await made.locator(".strat-step").getByRole("slider",{name:/từ Vay USDC/}).fill("80");
-    await expect(node("Giữ USDC")).toContainText("36.8 USDC");
+    await expect(node("Dự trữ USDC")).toContainText("36.8 USDC");
   });
 
   test("runs a tool the model invented and shows its formulas",async({page})=>{
@@ -119,10 +223,10 @@ test.describe("The AI canvas",()=>{
     await say(page,"Mua đều mỗi tuần, nếu XLM lên 0.3 thì sao?");
     const made=block(page,"dca"), lead=made.locator("[data-lead=true] dd");
     await expect(lead).toHaveText("3,391.3 USDC");
-    await expect(made.getByText("Số do AI chọn")).toBeVisible();
+    await expect(made.getByText("Giả định của AI")).toBeVisible();
     await made.getByRole("slider",{name:"Mỗi tuần"}).fill("100");
     await expect(lead).toHaveText("6,782.61 USDC");
-    await expect(made.getByText("Số do AI chọn")).toHaveCount(0);
+    await expect(made.getByText("Giả định của AI")).toHaveCount(0);
     const typed=made.getByRole("textbox",{name:"Giá cuối kỳ, USDC"});
     await typed.fill("0.5");await typed.press("Enter");
     await expect(lead).toHaveText("11,304 USDC");
@@ -143,11 +247,13 @@ test.describe("The AI canvas",()=>{
     await expect(made.locator(".flow-card").first()).toContainText("1,000 USDC");
     await made.getByRole("slider",{name:"Gửi vào Blend"}).fill("80");
     await expect(made.locator(".flow-card")).toContainText(["1,000 USDC","800 USDC","150 USDC","50 USDC"]);
-    await made.getByRole("button",{name:"Mở màn ký",exact:true}).click();
-    await expect(page).toHaveURL(/\/sign$/);
-    await expect(page.locator(".sentence")).toContainText("Blend");
-    await expect(page.locator(".stage")).toHaveAttribute("data-phase","plan");
-    await page.getByRole("button",{name:"Bảng AI"}).click();
+    await made.getByRole("button",{name:"Xem lại và ký",exact:true}).click();
+    const dialog=page.getByRole("dialog");
+    await expect(dialog.locator(".pay-row")).toHaveCount(2);
+    await expect(dialog.locator(".pay-row").filter({hasText:"Blend"})).toContainText("800 USDC");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(home);
     await expect(made.locator(".flow-card")).toHaveCount(4);
   });
 
@@ -164,7 +270,7 @@ test.describe("The AI canvas",()=>{
     await expect(page.locator(".chat")).not.toContainText("AAAA");
     expect(sent).toHaveLength(2);
     await page.getByRole("button",{name:"Làm mới"}).click();
-    await expect(block(page,"ex_neutral")).toBeVisible();
+    await expect(block(page,"ex_basket")).toBeVisible();
   });
 
   test("still answers three kinds of question without a model",async({page})=>{
@@ -173,10 +279,10 @@ test.describe("The AI canvas",()=>{
     await page.goto("/");
     await expect(page.getByText("Chưa nối AI")).toBeVisible();
     await page.getByRole("button",{name:/Thế chấp 10000 XLM/}).click();
-    await expect(block(page,"loan").locator(".verdict")).toHaveText("Vẫn trụ được");
-    await block(page,"loan").getByRole("button",{name:/^Mở rộng/}).click();
-    await expect(page).toHaveURL(/\/sim$/);
-    await page.getByRole("button",{name:"Trang chính"}).click();
+    await expect(block(page,"loan").locator(".verdict")).toHaveText("An toàn");
+    await say(page,"Thoát 200,000 AQUA, lỗ tối đa 1%");
+    await expect(page.locator(".board > .block")).toHaveCount(2);
+    await expect(page.getByRole("button",{name:"Lấy giá thật"})).toBeVisible();
     await say(page,"kể chuyện cười");
     await expect(page.locator(".chat-turn [role=alert]")).toContainText("Chưa nối DeepSeek");
     expect(calls).toEqual([]);
@@ -203,15 +309,15 @@ test.describe("The AI canvas",()=>{
     expect(sent[0].text).toBe("Kiểm tra ví w1");
     expect(sent[0].wallets).toHaveLength(1);
     expect(JSON.stringify(sent)).not.toContain("GA5Z");
-    await made.getByRole("slider",{name:"Giá XLM đổi"}).fill("-30");
+    await made.getByRole("slider",{name:"Biến động XLM"}).fill("-30");
     await expect(made.getByTestId("wallet-health")).toHaveAttribute("data-bad","true");
     await made.getByRole("button",{name:"Mô phỏng"}).click();
     await expect(block(page,"wallet_loan").locator(".verdict")).toBeVisible();
     // The model asked for this wallet's loan with made-up figures. The real ones are used.
     await say(page,"mô phỏng khoản vay của ví");
-    await expect(block(page,"guess").getByRole("textbox",{name:/^Tỷ lệ vay/})).toHaveValue("57");
-    await expect(block(page,"guess").getByText("Số do AI chọn")).toHaveCount(0);
-    await made.getByRole("button",{name:"Thử thoát"}).click();
+    await expect(block(page,"guess").getByRole("textbox",{name:/^LTV/})).toHaveValue("57");
+    await expect(block(page,"guess").getByText("Giả định của AI")).toHaveCount(0);
+    await made.getByRole("button",{name:"Kiểm tra thoát"}).click();
     await expect(block(page,"exit_shx")).toBeVisible();
     await page.getByRole("button",{name:"Hoàn tác"}).click();
     await expect(block(page,"exit_shx")).toHaveCount(0);
@@ -233,11 +339,13 @@ test.describe("The AI canvas",()=>{
     test("fits at "+width+"×"+height,async({page})=>{
       await page.setViewportSize({width,height});
       await page.emulateMedia({reducedMotion:"reduce"});
-      await model(page,[words("Đủ các khối."),put({...loan,show:["scene","numbers","shocks"],controls:["shock","ltv","xlm","loops","days"]}),put(tool),put(plan),put(compare),put({id:"out",type:"exit",title:"Thoát yBTC",wide:false,asset:"yBTC",amount:100000,limit:1}),put({id:"rates",type:"rates",title:"Lãi suất",wide:false}),put(look),done]);
+      await model(page,[words("Đủ các khối."),put({...loan,show:["scene","numbers","shocks"],controls:["shock","ltv","xlm","loops","days"]}),put(tool),put(plan),put(compare),put({id:"out",type:"exit",title:"Thoát USDY",wide:false,asset:"USDY",amount:10000,unit:"token",limit:1}),put({id:"rates",type:"rates",title:"Lãi suất",wide:false}),put(look),done]);
       await page.route("**/api/wallet",route=>route.fulfill({json:account}));
-      await page.goto(home);
+      await sales(page);await page.goto(home);
       await say(page,"Dựng hết, xem cả "+address);
       await expect(page.locator(".board > .block")).toHaveCount(7);
+      await live(page);
+      await expect(block(page,"out").getByTestId("exit-best")).toContainText("1,000");
       await expect(page.locator("#ask")).toBeInViewport({ratio:1});
       await expect.poll(()=>page.evaluate(()=>{
         const wide=document.documentElement.clientWidth, out:string[]=[];

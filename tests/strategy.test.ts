@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, poolChange, tranches } from "@/lib/strategy/compiler";
+import { compile, tranches } from "@/lib/strategy/compiler";
 import { checkPlan, guardPrompt, type Action, type Plan, type Step } from "@/lib/strategy/schema";
 import { units } from "@/lib/payments/amount";
 
@@ -48,15 +48,11 @@ describe("Interactive strategy graph", () => {
     expect(compile(plan(step("lend","100%"))).nodes[1].interest).toBeUndefined();
   });
 
-  it("handles per-buy rounding, constant product sensitivities and output limits", () => {
+  it("handles per-buy rounding, pools and output limits", () => {
     expect(tranches(10n,"3")).toEqual({count:3n,each:3n,final:4n});
     const { nodes } = compile(plan(step("dca","0.000001","XLM",0,"1.5","3"), step("pool","200","XLM",0,"2")));
     expect(nodes[1].output).toBe(14n);
     expect(nodes[2].output).toBe(units("200"));
-    expect(poolChange(0)).toBe("0.00");
-    expect(poolChange(100)).toBe("-5.72");
-    expect(poolChange(-50)).toBe("-5.72");
-    expect(() => poolChange(-100)).toThrow();
     expect(compile(plan(step("swap","100%","XLM",0,"922337203685"))).nodes[1].output).toBeUndefined();
   });
 

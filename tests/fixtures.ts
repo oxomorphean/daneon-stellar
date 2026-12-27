@@ -1,11 +1,24 @@
 import { Keypair } from "@stellar/stellar-sdk/base";
 import { units } from "@/lib/payments/amount";
 import { STARTING_PLAN } from "@/lib/payments/plan";
-import { SAMPLE } from "@/lib/payments/sample";
+import type { AccountState, LedgerState } from "@/lib/payments/check";
 import { nowSeconds } from "@/lib/stellar/network";
 import type { Snapshot } from "@/lib/stellar/read";
 import { disposableSigner } from "@/lib/stellar/sign";
 import { prepareReview } from "@/lib/stellar/transaction";
+
+function sampleAccount(balance: string, limit: string): AccountState {
+  return {
+    native: units("10"), minimum: units("1.5"), nativeSelling: 0n, sequence: 0n, canSignAlone: true,
+    line: { balance: units(balance, true), limit: units(limit), buying: 0n, selling: 0n, authorized: true },
+  };
+}
+
+// No addresses, issuer ID or ledger number. This type cannot be used to build a transaction.
+export const SAMPLE: LedgerState = {
+  source: sampleAccount("1000", "2000"), an: sampleAccount("0", "2000"), binh: sampleAccount("0", "250"),
+  issuerExists: true, baseFee: 100n,
+};
 
 // All ephemeral identities are generated per test. No account is funded and no network is contacted.
 export function setup() {

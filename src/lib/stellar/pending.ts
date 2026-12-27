@@ -4,7 +4,8 @@ import { hex, PaymentError, requirePayment } from "./network";
 import type { Pending } from "./receipt";
 import { buildPayments } from "./transaction";
 
-export const PENDING_KEY = "daneon-stellar:testnet:payment:v1";
+export const LEGACY_PAYMENT = "daneon-stellar:testnet:payment:v1";
+export const PENDING_KEY = "daneon.stellar.settlement.testnet.v1";
 export type Journal = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const key = z.string().regex(/^G[A-Z2-7]{55}$/);
 const storedRecord = z.strictObject({
@@ -18,7 +19,7 @@ const storedRecord = z.strictObject({
 
 export function readPending(storage: Journal): Pending | null {
   try {
-    const raw = storage.getItem(PENDING_KEY);
+    const raw = storage.getItem(LEGACY_PAYMENT) ?? storage.getItem(PENDING_KEY);
     if (raw === null) return null;
     if (raw.length > 2048) throw new Error();
     const parsed = storedRecord.parse(JSON.parse(raw));
@@ -48,5 +49,5 @@ export function savePending(storage: Journal, { hash, spec }: Pending) {
 
 export function clearRecord(storage: Journal, hash: string) {
   requirePayment(readPending(storage)?.hash === hash, "The pending record changed. Reload before continuing.");
-  storage.removeItem(PENDING_KEY);
+  storage.removeItem(storage.getItem(LEGACY_PAYMENT)===null ? PENDING_KEY : LEGACY_PAYMENT);
 }

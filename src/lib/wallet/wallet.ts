@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { EXIT_ISSUERS, exitAssets, ISSUER, type ExitAsset } from "../market/types";
+import { TOKEN_ISSUERS, ISSUER } from "../market/types";
+import { isToken, TOKENS, type Token } from "../trade/tokens";
 
 /** A classic account. Its checksum is verified on the server. */
 const LOOSE=/\b[GMC][A-Z2-7]{39,}\b/giu;
@@ -49,9 +50,10 @@ export type Wallet=z.infer<typeof walletSchema>;
 export type Holding=Wallet["holdings"][number];
 
 const stable=new Set(["USDC","EURC"]);
-const issuers:Record<string,string|null>={USDC:ISSUER,...EXIT_ISSUERS};
+const issuers:Record<string,string|null>={USDC:ISSUER,...TOKEN_ISSUERS};
 const official=(h:Holding)=>Object.hasOwn(issuers,h.code) && issuers[h.code]===h.issuer;
-export const exitable=(h:Holding):h is Holding&{code:ExitAsset}=>official(h) && (exitAssets as string[]).includes(h.code);
+/** A holding the app can quote a sale for: a listed token from its own issuer. */
+export const exitable=(h:Holding):h is Holding&{code:Token}=>h.code!=="USDC" && isToken(h.code) && TOKENS[h.code].issuer===h.issuer;
 
 export type Row={name:string;where:"wallet"|"pool"|"blend";value:number;xlm:number};
 /** What the wallet is worth at a price move of XLM, counted as USDC from selling it now. */
@@ -104,7 +106,7 @@ export function walletLoan(wallet:Wallet) {
 }
 
 export type Risk={kind:"loan"|"partial"|"lookalike"|"frozen"|"slip"|"stuck"|"concentrated"|"clawback"|"freezable"|"shared"|"gas";
-  level:"high"|"watch";codes:string[];figure?:number;move?:number;asset?:ExitAsset;amount?:number};
+  level:"high"|"watch";codes:string[];figure?:number;move?:number;/** The sale to look at, in tokens. */asset?:Token;amount?:number};
 /** Facts read from the ledger and quotes, worst first. None of these comes from the model. */
 export function risks(wallet:Wallet):Risk[] {
   const out:Risk[]=[], {rows,assets}=worth(wallet), health=loanHealth(wallet);
@@ -116,7 +118,7 @@ export function risks(wallet:Wallet):Risk[] {
   const frozen=wallet.holdings.filter(h=>h.frozen);
   if (frozen.length) out.push({kind:"frozen",level:"high",codes:codes(frozen)});
   for (const h of priced) if ((h.slip??0)>=2)
-    out.push({kind:"slip",level:h.slip!>=10 ? "high" : "watch",codes:[h.code],figure:h.slip,...(exitable(h) && {asset:h.code,amount:Number(h.value)})});
+    out.push({kind:"slip",level:h.slip!>=10 ? "high" : "watch",codes:[h.code],figure:h.slip,...(exitable(h) && {asset:h.code,amount:Number(h.balance)})});
   const stuck=wallet.holdings.filter(h=>h.value===null && !fake.includes(h));
   if (stuck.length) out.push({kind:"stuck",level:"watch",codes:codes(stuck)});
   const sums=new Map<string,number>();

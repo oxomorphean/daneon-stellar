@@ -99,12 +99,8 @@ function Balances({rows}:{rows:BalanceChange[]}) {
   </table>;
 }
 
-/** What Stellar has confirmed for this plan. The stage lights up from this and nothing else. */
-export type NetworkProgress={plan:DemoInput["plan"];done:number[];active:number[];hash?:string;at?:number;finished:boolean};
-
-export function Checkout({wallet,input,settlement,start,close,openPortfolio,report}:{
+export function Checkout({wallet,input,settlement,start,close,openPortfolio}:{
   wallet:DemoWallet;input:DemoInput;settlement?:TestnetSettlement;start:()=>void;close:()=>void;openPortfolio:()=>void;
-  report?:(progress:NetworkProgress)=>void;
 }) {
   const {t,title,copy}=useStrategyLanguage();
   const dialog=useRef<HTMLDialogElement>(null);
@@ -142,13 +138,6 @@ export function Checkout({wallet,input,settlement,start,close,openPortfolio,repo
   const separate=signing.unsupported;
 
   useEffect(()=>{dialog.current?.showModal();},[]);
-  const {states}=live;
-  useEffect(()=>{
-    if (!report || !states.some(s=>s.status!=="waiting")) return;
-    const stepsIn=(...wanted:GroupState["status"][])=>signing.groups.flatMap((g,i)=>wanted.includes(states[i].status) ? g.steps : []);
-    const last=states.findLast(s=>s.receipt)?.receipt;
-    report({plan,done:stepsIn("done"),active:stepsIn("submitting","confirming"),hash:last?.hash,at:last?.at,finished:states.every(s=>s.status==="done")});
-  },[report,states,signing,plan]);
   useEffect(()=>{if (dialog.current) dialog.current.scrollTop=0;heading.current?.focus({preventScroll:true});},[phase]);
 
   function rowState(id:number,group?:SigningGroup):RowState {
@@ -227,7 +216,7 @@ export function Checkout({wallet,input,settlement,start,close,openPortfolio,repo
         <p role="status">{onTestnet ? t("Đừng đóng cửa sổ này.","Keep this window open.") : operation && t("Bước ","Step ")+operation.id+"/"+plan.steps.length}</p>
         {!onTestnet && <button type="button" className="secondary" onClick={wallet.stop}>{t("Tạm dừng","Pause")}</button>}
       </> : <>
-        <button type="button" className="secondary" onClick={()=>dialog.current?.close()}>{t("Sửa sơ đồ","Edit diagram")}</button>
+        <button type="button" className="secondary" onClick={()=>dialog.current?.close()}>{t("Đóng","Close")}</button>
         <button type="button" className="primary" disabled={blocked || wallet.busy || (onTestnet && (live.busy || !addressed))} onClick={()=>void action.run()}>
           {onTestnet && live.busy ? t("Đang kiểm tra…","Checking…") : action.label}</button>
       </>}

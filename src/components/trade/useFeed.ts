@@ -45,3 +45,5 @@ export function useFeed<K extends Kind>(request:Extract<TradeRequest,{kind:K}>|n
   const now=key && result?.key===key ? result : undefined;
   return {data:now?.data as Answer<K>|undefined,error:now?.error,loading:!!key && !now,retry:()=>setVersion(v=>v+1)};
 }
+/** One fresh answer, outside of any page. */
+export async function readTrade<K extends Kind>(kind:K,request:Extract<TradeRequest,{kind:K}>) { return await read(JSON.stringify(request),kind) as Answer<K>; }

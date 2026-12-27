@@ -160,27 +160,3 @@ export function tranches(input: bigint, term: string) {
   const each = input / count;
   return { count, each, final: input - each * (count - 1n) };
 }
-
-/** Approximate loss relative to simply holding a 50/50 constant product pair, no fees.
- * The dimensionless shock is independent of balances and never used as a payment value. */
-export function poolChange(shock: number) {
-  if (!Number.isFinite(shock) || shock <= -100 || shock > 500) throw new RangeError("Invalid price change");
-  const ratio = 1 + shock / 100;
-  return (100 * (2 * Math.sqrt(ratio) / (1 + ratio) - 1)).toFixed(2);
-}
-
-export function explain(node: FlowNode) {
-  if (node.issue) return node.issue;
-  if (!node.step) return node.free ? money(node.free, node.asset) + " unallocated" : "Fully allocated";
-  const { kind, size, rate, term } = node.step;
-  switch (kind) {
-    case "lend": case "borrow":
-      return [rate ? rate + "% APR" : "", term ? term + " days" : ""].filter(Boolean).join(" · ") ||
-        (kind === "lend" ? "Deposit" : "Loan principal");
-    case "dca": return term + " buys · " + money(node.input,node.source);
-    case "swap": return "From " + money(node.input, node.source);
-    case "pool": return money((node.input ?? 0n) - (node.input ?? 0n) / 2n, node.source) + " + " + money(node.output, node.asset);
-    case "pay": return size === "equal" ? "Equal share" : "Payment";
-    case "reserve": return size === "rest" ? "Remaining balance" : "Reserve";
-  }
-}

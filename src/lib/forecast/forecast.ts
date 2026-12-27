@@ -1,3 +1,4 @@
+import type { Fees } from "../market/types";
 import { SCALE, units } from "../payments/amount";
 import { isInterest, type Drawing, type FlowNode } from "../strategy/compiler";
 import type { Action } from "../strategy/schema";
@@ -28,6 +29,12 @@ export type Forecast={
   result:(shock:number)=>number|undefined;
 };
 export type FeeRates={classic:bigint;supply:bigint|null};
+
+/** The middle of the fees recently paid on the network. */
+export function estimates(fees:Fees):FeeRates {
+  const paid=fees.blend?.supply.map(r=>BigInt(r.fee)).sort((a,b)=>a<b ? -1 : a>b ? 1 : 0), mid=paid ? paid.length>>1 : 0;
+  return {classic:BigInt(fees.classic),supply:paid ? paid.length%2 ? paid[mid] : (paid[mid-1]+paid[mid])/2n : null};
+}
 
 /** Used only when the plan does not say how long. Always shown next to the number. */
 export const ASSUMED_DAYS=30;

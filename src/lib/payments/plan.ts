@@ -26,13 +26,4 @@ export function writePlan(p: Plan): PlanText {
   return { an: decimal(p.an), binh: decimal(p.binh), reserve: decimal(p.reserve) };
 }
 
-export function samePlan(a: Plan, b: Plan) {
-  return FIELDS.every(k => a[k] === b[k]);
-}
-
-export function describe(p: Plan) {
-  const text = writePlan(p);
-  return "Pay An " + text.an + " DUSD and Bình " + text.binh + " DUSD. Keep at least " + text.reserve + " DUSD.";
-}
-
 export const STARTING_PLAN = readPlan({ an: "500", binh: "300", reserve: "200" });

@@ -1,3 +1,4 @@
+import { guard, SettlementError, type SettlementFault } from "./errors";
 import { units } from "../payments/amount";
 import type { Plan } from "../strategy/schema";
 import type { SigningGroup } from "./groups";
@@ -5,13 +6,13 @@ import type { SigningGroup } from "./groups";
 // Contract between the signing screens and a Stellar Testnet implementation.
 // The screens never build, sign or submit a transaction themselves.
 // See docs/backend-handoff.md.
-export type SettlementFault = "rejected"|"expired"|"changed"|"funds"|"trustline"|"network"|"failed"|"unavailable";
-export class SettlementError extends Error {
-  constructor(readonly code:SettlementFault) { super(code); }
-}
+export { SettlementError, type SettlementFault };
 
 export type Prepared = {
   group:SigningGroup;
+  /** Exact step budgets and intermediate assets on the Testnet route. */
+  inputs?:Array<{stepId:number;asset:string;amount:string;via?:string[]}>;
+  usdcIssuer?:string;
   /** Maximum network fee in XLM, from simulation or fee statistics. */
   feeXlm:string;
   /** Least the wallet accepts for each conversion in this group. */
@@ -21,12 +22,16 @@ export type Prepared = {
 };
 export type TransactionReceipt = { hash:string; ledger:number; at:number; feeXlm:string;
   /** What a single conversion really returned. The screen shows the promised minimum without it. */
-  received?:string };
+  received?:string;
+  /** Every conversion in order, when there are several. */
+  swaps?:string[];
+  /** What became of a limit order the moment it was placed. */
+  offer?:"open"|"part"|"filled" };
 export type SubmitStage = "signing"|"submitting"|"confirming";
 
 /** Step number to the G address the user entered for that payment. */
 export type Recipients = Record<number,string>;
-export type PrepareRequest = { plan:Plan; group:SigningGroup; recipients:Recipients; completed:TransactionReceipt[];
+export type PrepareRequest = { slippage?:number; plan:Plan; group:SigningGroup; recipients:Recipients; completed:TransactionReceipt[];
   /** Least the person was shown for each conversion. Use it as destMin, or throw "changed". */
   minimums?:Prepared["minimums"] };
 /** Shape only. The implementation must also verify the checksum and the account. */
@@ -55,8 +60,15 @@ export function keeps(promised:Prepared["minimums"],offered:Prepared["minimums"]
   return promised.every(p=>offered.some(o=>o.stepId===p.stepId && o.asset===p.asset && units(o.amount,true)>=units(p.amount,true)));
 }
 
-/** Assign an implementation here to enable Testnet in the review screen. */
-export const testnetSettlement:TestnetSettlement|undefined=undefined;
+const service=()=>guard(async()=>(await import("./service")).browser,"unavailable");
+export const testnetSettlement:TestnetSettlement={
+  connect:async signal=>(await service()).connect(signal),
+  createRecipients:async (steps,signal)=>(await service()).createRecipients(steps,signal),
+  balances:async signal=>(await service()).balances(signal),
+  prepare:async (request,signal)=>(await service()).prepare(request,signal),
+  submit:async (review,signal,stage)=>(await service()).submit(review,signal,stage),
+  check:async (hash,signal)=>(await service()).check(hash,signal),
+};
 
 export type GroupState = {
   status:"waiting"|SubmitStage|"done"|"failed"|"unknown";

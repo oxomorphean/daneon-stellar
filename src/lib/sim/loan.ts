@@ -95,3 +95,34 @@ export function shockTable(loan:Loan,terms:Terms) {
   const shocks=levels.some(s=>Math.abs(s-loan.shock)<.05) ? levels : [...levels,loan.shock].sort((a,b)=>a-b);
   return shocks.map(shock=>outcome(loan,terms,shock));
 }
+
+/** The health factor that counts as out of danger, and the lowest one a withdrawal may leave behind. */
+export const CLEAR=1.5, FLOOR=1.05;
+export type Way={kind:"repay"|"sell"|"close";/** USDC paid back, and XLM sold to get it. */usdc:number;xlm:number;left:number;health:number|null;
+  /** Withdrawals from Blend this takes. Null when the loan has no room for the first one. */
+  rounds:number|null};
+/** How to get a loan out of danger at a price. Selling is counted at that price, without slippage. */
+export function waysOut(held:number,debt:number,price:number,terms:Terms):Way[] {
+  const counted=terms.collateral*terms.liability, health=held*price*counted/debt;
+  if (!(debt>0) || !(held>0) || !(price>0)) return [];
+  // Blend refuses a withdrawal that endangers the loan, so the collateral comes out in turns: withdraw, sell, repay.
+  function rounds(sell:number) {
+    let xlm=held, owed=debt, rest=sell;
+    for (let n=1;n<=20;n++) {
+      const free=xlm-FLOOR*owed/(price*counted), take=Math.min(rest,free);
+      if (take<=held*1e-6) return null;
+      xlm-=take;owed-=take*price;rest-=take;
+      if (rest<=held*1e-9) return n;
+    }
+    return null;
+  }
+  const out:Way[]=[];
+  if (health<CLEAR) {
+    const pay=debt-held*price*counted/CLEAR, sell=(CLEAR*debt-held*price*counted)/(price*(CLEAR-counted));
+    out.push({kind:"repay",usdc:pay,xlm:0,left:held,health:CLEAR,rounds:0});
+    if (sell<held) out.push({kind:"sell",usdc:sell*price,xlm:sell,left:held-sell,health:CLEAR,rounds:rounds(sell)});
+  }
+  const all=debt/price;
+  if (all<held) out.push({kind:"close",usdc:debt,xlm:all,left:held-all,health:null,rounds:rounds(all)});
+  return out;
+}

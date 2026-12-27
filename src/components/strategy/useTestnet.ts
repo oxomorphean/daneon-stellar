@@ -6,7 +6,7 @@ import {
 import type { Plan } from "@/lib/strategy/schema";
 
 // One signature at a time. The next group is prepared from confirmed receipts only.
-export function useTestnet(service:TestnetSettlement|undefined,plan:Plan,groups:SigningGroup[],minimums?:Prepared["minimums"]) {
+export function useTestnet(service:TestnetSettlement|undefined,plan:Plan,groups:SigningGroup[],minimums?:Prepared["minimums"],slippage?:number) {
   const [address,setAddress]=useState<string>();
   const [prepared,setPrepared]=useState<Prepared>();
   const [states,setStates]=useState<GroupState[]>(()=>groups.map(()=>({status:"waiting"})));
@@ -40,7 +40,7 @@ export function useTestnet(service:TestnetSettlement|undefined,plan:Plan,groups:
     setPrepared(undefined);
     const index=done.findIndex(s=>s.status!=="done");
     if (index<0) return;
-    const draft=await service.prepare({plan,group:groups[index],recipients,...(minimums && {minimums}),
+    const draft=await service.prepare({plan,group:groups[index],recipients,...(minimums && {minimums}),...(slippage!==undefined && {slippage}),
       completed:done.flatMap(s=>s.receipt ? [s.receipt] : [])},signal);
     if (minimums && !keeps(minimums,draft.minimums)) throw new SettlementError("changed");
     if (!signal.aborted) setPrepared(draft);

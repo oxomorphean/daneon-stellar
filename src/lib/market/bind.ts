@@ -1,13 +1,12 @@
 import { decimal, SCALE, units } from "../payments/amount";
 import { compile, tranches, type Drawing, type QuotedValue } from "../strategy/compiler";
-import { checkPlan, type Plan } from "../strategy/schema";
+import type { Plan } from "../strategy/schema";
 import {
-  exitSchema, feesSchema, fresh, historySchema, HOUR, known, liveSchema, other, requireData,
+  feesSchema, fresh, historySchema, HOUR, known, liveSchema, other, requireData,
   type Live, type MarketRequest, type QuoteInput, type SymbolCode,
 } from "./types";
 
-export type MarketMode={days:30|60|90;hold:number;impact:number;complete:boolean;excludeHigh?:boolean;history:boolean};
-export function needsBlend(plan:Plan) {
+function needsBlend(plan:Plan) {
   return plan.steps.some(s=>(s.kind==="lend" || s.kind==="borrow") && s.target==="Blend");
 }
 
@@ -52,15 +51,6 @@ export function checkedLive(input:LiveRequest,raw:unknown,now=Date.now()) {
   return result;
 }
 
-export type ExitRequest=Extract<MarketRequest,{kind:"exit"}>;
-export function checkedExit(input:ExitRequest,raw:unknown,now=Date.now()) {
-  const result=exitSchema.parse(raw);
-  requireData(result.asset===input.asset && fresh(result.at,now) && result.rows.length===input.sizes.length &&
-    result.rows.every((r,i)=>r.spent===input.sizes[i] && (!r.sell || r.buy) && [r.buy,r.sell].every(l=>!l || fresh(l.at,now))),
-    "A quote is stale or belongs to a different amount.");
-  return result;
-}
-
 export function checkedFees(blend:boolean,raw:unknown,now=Date.now()) {
   const fees=feesSchema.parse(raw);
   const rows=fees.blend ? [...fees.blend.supply,...fees.blend.withdraw] : [];
@@ -79,21 +69,20 @@ export function checkedHistory(days:number,assets:SymbolCode[],raw:unknown,now=D
 }
 
 export type Bound={drawing:Drawing;source:Map<number,string>;warnings:string[]};
-export function bind(plan:Plan,live:Live|undefined,hold?:number,booked?:ReadonlyMap<number,QuotedValue>):Bound {
+export function bind(plan:Plan,live:Live|undefined,booked?:ReadonlyMap<number,QuotedValue>):Bound {
   const source=new Map<number,string>(),warnings:string[]=[];
   const drawing=compile(plan,booked);
   if (!live) return {drawing,source,warnings};
   const quotes=new Map<number,QuotedValue>(booked);
   const steps=plan.steps.map((step,i)=>{
     const n=drawing.nodes[i+1],{kind}=step;
-    if (step.rate) return kind==="lend" && !step.term && hold ? {...step,term:String(hold)} : step;
+    if (step.rate) return step;
     if (step.target==="Blend" && (kind==="lend" || kind==="borrow") && live.pool && known(n.source)) {
       if (kind==="borrow" && live.pool.status>1) {
         warnings.push("This Blend pool is not accepting new loans.");return step;
       }
       source.set(n.id,"Blend");
-      return {...step,rate:kind==="lend" ? live.pool[n.source].supply : live.pool[n.source].borrow,
-        term:step.term || (kind==="lend" && hold ? String(hold) : "")};
+      return {...step,rate:kind==="lend" ? live.pool[n.source].supply : live.pool[n.source].borrow};
     }
     const quote=live.quotes.find(q=>q.id===n.id);
     if (!quote || (kind!=="swap" && kind!=="dca")) return step;
@@ -121,7 +110,7 @@ export function bind(plan:Plan,live:Live|undefined,hold?:number,booked?:Readonly
 export async function quoteBranches(plan:Plan,read:(input:LiveRequest)=>Promise<Live>,booked?:ReadonlyMap<number,QuotedValue>) {
   const result:Live={pool:null,at:0,quotes:[]};
   for (let depth=0;depth<plan.steps.length;depth++) {
-    const {drawing}=bind(plan,result,undefined,booked);
+    const {drawing}=bind(plan,result,booked);
     const {quotes}=marketRequests(plan,drawing);
     if (!quotes.length) break;
     const batch=await read({kind:"live",blend:false,quotes});
@@ -129,34 +118,4 @@ export async function quoteBranches(plan:Plan,read:(input:LiveRequest)=>Promise<
     result.at=result.at ? Math.min(result.at,batch.at) : batch.at;
   }
   return result;
-}
-
-// A change to a sibling, amount, or time period must not save a transient quote as a fixed rate.
-export function restoreBindings(original:Plan,bound:Drawing,next:Plan) {
-  const kept=new Map<number,number>([[0,0]]);
-  const used=new Set<number>();
-  const steps=next.steps.map((step,i)=>{
-    const previous=bound.plan.steps.findIndex((s,k)=>!used.has(k) && s.parent===kept.get(step.parent) &&
-      s.kind===step.kind && (s.target===step.target || (s.kind==="pay" && k===i)));
-    if (previous<0) return step;
-    kept.set(i+1,previous+1);
-    used.add(previous);
-    const prior=original.steps[previous],shown=bound.plan.steps[previous];
-    return {...step,
-      rate:step.rate===shown.rate ? prior.rate : step.rate,
-      term:step.term===shown.term ? prior.term : step.term};
-  });
-  return checkPlan({...next,steps});
-}
-
-export function supportsRate(node:Drawing["nodes"][number]) {
-  const s=node.step;
-  return s && known(node.source) && (
-    ((s.kind==="lend" || s.kind==="borrow") && s.target==="Blend") ||
-    ((s.kind==="swap" || s.kind==="dca") && node.asset===other(node.source)));
-}
-
-export function clearRates(plan:Plan):Plan {
-  const {nodes}=compile(plan);
-  return checkPlan({...plan,steps:plan.steps.map((s,i)=>supportsRate(nodes[i+1]) ? {...s,rate:""} : s)});
 }

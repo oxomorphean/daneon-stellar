@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createOffers } from "../settlement/offers";
 import { tokens } from "./tokens";
 
 /** Resting limit orders. The demo keeps them in this browser. A backend can replace this with Stellar offers. */
@@ -34,3 +35,5 @@ export const demoOffers:OfferService={
 /** A buy waits below the market and a sale above it. */
 export const reached=(o:Pick<LimitOrder,"side"|"price">,market:number)=>o.side==="buy" ? market<=o.price : market>=o.price;
 export const noOrders=()=>none;
+
+export const testnetOffers=createOffers(MAX_ORDERS);

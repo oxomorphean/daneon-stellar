@@ -3,7 +3,7 @@ import { Keypair } from "@stellar/stellar-sdk/base";
 import { POST as canvasPost } from "@/app/api/canvas/route";
 import { compose } from "@/lib/canvas/compose";
 import type { CanvasEvent } from "@/lib/canvas/blocks";
-import { EXIT_ISSUERS, ISSUER } from "@/lib/market/types";
+import { TOKEN_ISSUERS, ISSUER } from "@/lib/market/types";
 import { breaksAt, brief, hideAddresses, holdsAddress, loanHealth, maskAddresses, needsAddress, risks, walletSchema, worth, type Holding, type Wallet } from "@/lib/wallet/wallet";
 import { getWallet } from "@/lib/wallet/server";
 
@@ -53,14 +53,14 @@ describe("Risks",()=>{
     expect(risks(wallet({holdings:[hold("USDC",other,"100"),hold("XLM",other,null)]}))[0]).toMatchObject({kind:"lookalike",level:"high",codes:["USDC","XLM"]});
   });
   it("find thin markets, issuer powers and missing fees",()=>{
-    const w=wallet({spendable:"0.2",shared:true,holdings:[hold("SHX",EXIT_ISSUERS.SHX,"900",{slip:14}),hold("ABC",other,"200",{slip:3,clawback:true,freezable:true}),hold("DEF",other,"100",{freezable:true,frozen:true}),hold("NOPE",other,null)]});
+    const w=wallet({spendable:"0.2",shared:true,holdings:[hold("SHX",TOKEN_ISSUERS.SHX,"900",{slip:14,balance:"325000"}),hold("ABC",other,"200",{slip:3,clawback:true,freezable:true}),hold("DEF",other,"100",{freezable:true,frozen:true}),hold("NOPE",other,null)]});
     expect(kinds(w)).toEqual(["frozen","slip","slip","stuck","concentrated","clawback","freezable","shared","gas"]);
-    expect(risks(w)[1]).toMatchObject({asset:"SHX",amount:900,level:"high"});
+    expect(risks(w)[1]).toMatchObject({asset:"SHX",amount:325_000,level:"high"});
     expect(risks(w)[2].asset).toBeUndefined();
   });
   it("ignore dust",()=>expect(kinds(wallet({holdings:[hold("ABC",other,"0.01",{clawback:true})]}))).toEqual([]));
   it("reach the model without an address or an exact balance",()=>{
-    const sent=JSON.stringify(brief("w1",wallet({holdings:[hold("SHX",EXIT_ISSUERS.SHX,"1234.567",{balance:"98765.4321"})]})));
+    const sent=JSON.stringify(brief("w1",wallet({holdings:[hold("SHX",TOKEN_ISSUERS.SHX,"1234.567",{balance:"98765.4321"})]})));
     expect(sent).toContain('"size":1000');
     expect(sent).not.toMatch(/1234|98765|G[A-Z2-7]{20}/);
   });

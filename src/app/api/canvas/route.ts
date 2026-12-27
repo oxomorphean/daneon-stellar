@@ -1,10 +1,9 @@
 import { json, perMinute, readJSON, rejectRequest } from "@/lib/intent/http";
+import { AI_WAIT, spendQuestion } from "@/lib/intent/quota";
 import { askSchema, holdsSecret, type CanvasEvent } from "@/lib/canvas/blocks";
 import { holdsAddress } from "@/lib/wallet/wallet";
 import { compose } from "@/lib/canvas/compose";
-import { ProviderError } from "@/lib/strategy/model";
-import { strategyProviders } from "@/lib/strategy/providers";
-import { streamType } from "@/lib/strategy/stream";
+import { deepSeek, ProviderError, streamType } from "@/lib/canvas/deepseek";
 
 const admit=perMinute(20);
 
@@ -17,9 +16,11 @@ export async function POST(request:Request) {
   if (holdsSecret([ask.data.text,...ask.data.turns.map(t=>t.text)].join("\n"))) return json({message:"Never share a secret key or recovery phrase."},400);
   // The browser swaps addresses for short names, so one arriving here is a mistake.
   if (holdsAddress([ask.data.text,...ask.data.turns.map(t=>t.text)].join("\n"))) return json({message:"Wallet addresses stay out of the AI request. Paste the address again."},400);
-  const config=strategyProviders().settings.deepseek;
+  const config=deepSeek();
   if (!config) return json({message:"DeepSeek is not connected."},503);
-  if (!admit()) return json({message:"Please wait a minute before asking the model again."},429);
+  if (!admit()) return json({message:AI_WAIT},429);
+  const spent=spendQuestion(request);
+  if (spent) return json({message:spent},429);
   const stop=new AbortController(), signal=AbortSignal.any([request.signal,stop.signal]), encoder=new TextEncoder();
   const body=new ReadableStream<Uint8Array>({
     async start(controller) {

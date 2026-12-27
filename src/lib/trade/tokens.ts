@@ -1,4 +1,4 @@
-import { EXIT_ISSUERS, ISSUER } from "../market/types";
+import { TOKEN_ISSUERS, ISSUER } from "../market/types";
 
 export type Group="major"|"defi"|"stable"|"yield";
 type Info={name:string;issuer:string|null;group:Group};
@@ -9,14 +9,14 @@ export const TOKENS={
   USDC:{name:"USD Coin, Circle",issuer:ISSUER,group:"stable"},
   BTC:{name:"Bitcoin, "+ultra,issuer:"GDPJALI4AZKUU2W426U5WKMAT6CN3AJRPIIRYR2YM54TL2GDWO5O2MZM",group:"major"},
   ETH:{name:"Ether, "+ultra,issuer:"GBFXOHVAS43OIWNIO7XLRJAHT3BICFEIKOJLZVXNT572MISM4CMGSOCC",group:"major"},
-  AQUA:{name:"Aquarius",issuer:EXIT_ISSUERS.AQUA,group:"defi"},
-  SHX:{name:"Stronghold",issuer:EXIT_ISSUERS.SHX,group:"defi"},
+  AQUA:{name:"Aquarius",issuer:TOKEN_ISSUERS.AQUA,group:"defi"},
+  SHX:{name:"Stronghold",issuer:TOKEN_ISSUERS.SHX,group:"defi"},
   VELO:{name:"Velo",issuer:"GDM4RQUQQUVSKQA7S6EM7XBZP3FCGH4Q7CL6TABQ7B2BEJ5ERARM2M5M",group:"defi"},
   BLND:{name:"Blend",issuer:"GDJEHTBE6ZHUXSWFI642DCGLUOECLHPF3KSXHPXTSTJ7E3JF6MQ5EZYY",group:"defi"},
   XRF:{name:"Reflector",issuer:"GCHI6I3X62ND5XUMWINNNKXS2HPYZWKFQBZZYBSMHJ4MIP2XJXSZTXRF",group:"defi"},
   yXLM:{name:"XLM, "+ultra,issuer:"GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",group:"defi"},
-  yBTC:{name:"yBTC, "+ultra,issuer:EXIT_ISSUERS.yBTC,group:"major"},
-  EURC:{name:"Euro Coin, Circle",issuer:EXIT_ISSUERS.EURC,group:"stable"},
+  yBTC:{name:"yBTC, "+ultra,issuer:TOKEN_ISSUERS.yBTC,group:"major"},
+  EURC:{name:"Euro Coin, Circle",issuer:TOKEN_ISSUERS.EURC,group:"stable"},
   PYUSD:{name:"PayPal USD, Paxos",issuer:"GDQE7IXJ4HUHV6RQHIUPRJSEZE4DRS5WY577O2FY6YQ5LVWZ7JZTU2V5",group:"stable"},
   USDZ:{name:"zeam USD",issuer:"GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",group:"stable"},
   USDGLO:{name:"Glo Dollar",issuer:"GBBS25EGYQPGEZCGCFBKG4OAGFXU6DSOQBGTHELLJT3HZXZJ34HWS6XV",group:"stable"},

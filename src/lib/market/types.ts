@@ -8,15 +8,13 @@ export const SAC = {
   XLM:"CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
 } as const;
 /** Tokens with a round-trip check. Each issuer is listed in the stellar.toml of the domain set on its account. */
-export const EXIT_ISSUERS = {
+export const TOKEN_ISSUERS = {
   XLM:null,
   EURC:"GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
   AQUA:"GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
   SHX:"GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
   yBTC:"GBUVRNH4RW4VLHP4C5MOF46RRIRZLAVHYGX45MVSTKA2F6TMR7E7L6NW",
 } as const;
-export type ExitAsset = keyof typeof EXIT_ISSUERS;
-export const exitAssets = Object.keys(EXIT_ISSUERS) as ExitAsset[];
 export const HOUR = 3_600_000;
 export const MAX_AGE = 90_000;
 export const durations = [30,60,90] as const;
@@ -36,7 +34,6 @@ export const positive = z.string().max(22).refine(v=>{
   try { units(v); return true; } catch { return false; }
 });
 const code = z.enum(["USDC","XLM"]);
-const exitCode = z.enum(exitAssets as [ExitAsset,...ExitAsset[]]);
 const timestamp = z.int().positive();
 const id = z.int().min(1).max(12);
 const quoteRequest = z.strictObject({ id, from:code, amount:positive.transform(v=>decimal(units(v))) });
@@ -44,8 +41,6 @@ const assets = z.array(code).max(2).refine(a=>a.length === new Set(a).size);
 export const marketInput = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("live"), blend:z.boolean(), quotes:z.array(quoteRequest).max(6)
     .refine(q=>new Set(q.map(v=>v.id)).size===q.length)}),
-  z.strictObject({kind:z.literal("exit"), asset:exitCode, sizes:z.array(positive.transform(v=>decimal(units(v)))).min(1).max(6)
-    .refine(s=>new Set(s).size===s.length)}),
   z.strictObject({kind:z.literal("fees"), blend:z.boolean()}),
   z.strictObject({kind:z.literal("history"), assets, days:z.union([z.literal(30),z.literal(60),z.literal(90)]),
     usdReference:code.optional()}),
@@ -53,12 +48,6 @@ export const marketInput = z.discriminatedUnion("kind",[
 export type MarketRequest = z.infer<typeof marketInput>;
 export type QuoteInput = z.infer<typeof quoteRequest>;
 const viewRate = z.string().max(22).regex(/^(0|[1-9]\d{0,2})(\.\d{1,7})?$/);
-export const proposalInputs=z.strictObject({
-  at:timestamp,ledger:z.int().positive(),pool:z.literal(POOL),
-  usdcSupplyAprPercent:viewRate,xlmSupplyAprPercent:viewRate,usdcPerOneXlm:positive,
-  classicFeeXlm:positive,estimatedSupplyFeeXlm:positive,estimatedWithdrawFeeXlm:positive,
-});
-export type ProposalInputs=z.infer<typeof proposalInputs>;
 export const reserve = z.strictObject({
   supply:viewRate, borrow:viewRate, utilization:z.number().min(0).max(1),
   last:timestamp, bRate:z.string().regex(/^\d{1,30}$/),
@@ -75,15 +64,6 @@ export const liveSchema = z.strictObject({
   })).max(6),
 });
 export type Live = z.infer<typeof liveSchema>;
-
-// Assets a path goes through between the two ends, by code.
-const leg = z.strictObject({received:positive, via:z.array(z.string().regex(/^[a-zA-Z0-9]{1,12}$/)).max(5), at:timestamp});
-export type Leg = z.infer<typeof leg>;
-/** Buy with USDC, then sell everything received. A leg is null when no path exists for that amount. */
-export const exitSchema = z.strictObject({
-  at:timestamp, asset:exitCode, rows:z.array(z.strictObject({spent:positive, buy:leg.nullable(), sell:leg.nullable()})).min(1).max(6),
-});
-export type ExitQuotes = z.infer<typeof exitSchema>;
 
 export const receipt = z.strictObject({
   hash:z.string().regex(/^[a-f0-9]{64}$/), ledger:z.int().positive(), at:timestamp,

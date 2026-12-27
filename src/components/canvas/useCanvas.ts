@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language";
 import { assumes, checkBlock, eventSchema, holdsSecret, MAX_ASK, MAX_BLOCKS, readings, sampleReadings, type Block, type CanvasEvent } from "@/lib/canvas/blocks";
 import { composeLocally } from "@/lib/canvas/local";
-import type { Token } from "@/lib/trade/tokens";
 import type { Live } from "@/lib/market/types";
 import { brief, hideAddresses, maskAddresses, shorten, walletLoan, walletSchema, type Wallet } from "@/lib/wallet/wallet";
-import { streamType } from "@/lib/strategy/stream";
+import { streamType } from "@/lib/canvas/deepseek";
 import { useRead } from "../strategy/useMarket";
 
 /** `before` is what a strategy looked like until the last rewrite, so both can be drawn. */
 export type Item={block:Block;assumed:boolean;touched:number;before?:Block};
+/** A block made by the app, checked when it is added. */
+export type Draft={id:string}&Record<string,unknown>;
 export type Step={id:string;name:string};
 export type Made={id:string;title:string;type:Block["type"];gone?:boolean};
 export type Read={address:string;data?:Wallet;error?:string;loading:boolean};
@@ -33,7 +34,7 @@ async function* events(response:Response):AsyncGenerator<CanvasEvent> {
 }
 
 /** The conversation and the blocks it has built. The person can change any block by hand. */
-export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active:boolean}) {
+export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** What the person holds and has run, without an address. */context?:()=>object}) {
   const {t,locale}=useLanguage();
   const [asked,setAsked]=useState(live), [version,setVersion]=useState(0);
   const [items,setItems]=useState<Item[]>([]), [past,setPast]=useState<{list:Item[][];key:string}>({list:[],key:""});
@@ -43,7 +44,7 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
   useEffect(()=>()=>running.current?.abort(),[]);
 
   function setFocus(id?:string,at?:Step) { aim(id);setStep(at); }
-  const reading=useRead<Live>(asked && active ? PROBE : null,version);
+  const reading=useRead<Live>(asked ? PROBE : null,version);
   const [seen,setSeen]=useState<Live>();
   if (reading.data && reading.data!==seen) setSeen(reading.data);
   const measured=useMemo(()=>seen && readings(seen),[seen]);
@@ -54,12 +55,12 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
     const touched=++count.current;
     setItems(old=>old.some(i=>i.block.id===block.id) ? old.map(i=>i.block.id===block.id ? {block,assumed,touched,before:block.type==="strategy" ? i.block : undefined} : i) : [...old,{block,assumed,touched}]);
   }
-  /** Adds a block the person asked for from another block. */
-  function add(value:object) {
+  /** Adds blocks the person asked for from another block. */
+  function add(...values:Draft[]) {
     if (busy) return;
-    const block=checkBlock(value);
-    if (items.length>=MAX_BLOCKS && !items.some(i=>i.block.id===block.id)) return;
-    keep();place(block,false);
+    const made=values.map(checkBlock), known=new Set(items.map(i=>i.block.id)), room=MAX_BLOCKS-items.length;
+    if (made.filter(b=>!known.has(b.id)).length>room) return;
+    keep();made.forEach(block=>place(block,false));
   }
   function alias(address:string) {
     const known=names.current.get(address)??"w"+(names.current.size%99+1);
@@ -106,7 +107,8 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
   function clear() { if (busy) return; if (items.length) keep();setItems([]);setTurns([]);setFocus(undefined); }
   function stop() { running.current?.abort(); }
 
-  async function ask(raw:string,page?:Token) {
+  /** `shown` is the example on screen. It becomes the person’s own only if the answer changes it. */
+  async function ask(raw:string,shown:Block[]=[]) {
     const text=raw.trim().slice(0,MAX_ASK);
     if (!text || running.current) return;
     const id=++count.current, hidden=hideAddresses(text,alias), sent=hidden.text, words=[...turns.map(turn=>turn.sent),sent].join("\n").replace(/\bw[1-9]\d?\b/g,"");
@@ -115,9 +117,11 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
     setTurns(old=>[...old.slice(-19),{id,ask:maskAddresses(text),sent,say:"",made:[]}]);
     if (holdsSecret(text)) { setTurns(old=>old.map(turn=>turn.id===id ? {...turn,ask:t("(đã ẩn)","(hidden)")} : turn));fail("Never share a secret key or recovery phrase.");return; }
     if (hidden.wrong) { fail("This is not a valid Stellar address. Check for a missing character.");return; }
-    const blocks=items.map(i=>i.block), controller=running.current=new AbortController();
+    const sample=!items.length && smart ? shown : [], blocks=[...sample,...items.map(i=>i.block)], controller=running.current=new AbortController();
     const finish=()=>{ running.current=undefined;setBusy(false);setComing(undefined);setFocus(undefined);edit(turn=>({...turn,reading:false})); };
     setBusy(true);
+    if (sample.length) setItems(sample.map(block=>({block,assumed:false,touched:0})));
+    let edited=false;
     // Accounts named in this request, on the canvas, or earlier in the same conversation.
     const byId=new Map([...names.current].map(([address,name])=>[name,address])), read=new Map<string,Wallet>();
     const earlier=[...blocks.flatMap(b=>b.type==="wallet" ? [b.wallet] : []),...turns.slice(-4).flatMap(turn=>turn.sent.match(/\bw[1-9]\d?\b/g)??[])];
@@ -140,6 +144,7 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
         if (!real) return;
         block={...rest,...real};exact=true;
       }
+      if (sample.some(b=>b.id===block.id)) edited=true;
       place(block,!exact && assumes(block,words,blocks.find(b=>b.id===block.id)));
       edit(turn=>({...turn,made:[...turn.made.filter(m=>m.id!==block.id),{id:block.id,title:block.title,type:block.type}]}));
     };
@@ -152,7 +157,8 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
     }
     try {
       const response=await fetch("/api/canvas",{method:"POST",cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(70_000)]),
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({text:sent,locale,focus,step:step?.id,page,blocks,wallets:[...read].map(([name,data])=>brief(name,data)),
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({text:sent,locale,focus,step:step?.id,blocks,...(sample.length>0 && {sample:true}),wallets:[...read].map(([name,data])=>brief(name,data)),
+          ...(context && context()),
           turns:turns.filter(turn=>turn.say).slice(-4).flatMap(turn=>[{role:"user",text:turn.sent},{role:"assistant",text:turn.say}])})});
       if (!response.ok || !response.body || response.headers.get("content-type")?.split(";")[0]!==streamType) {
         const body=await response.json().catch(()=>null) as {message?:unknown}|null;
@@ -168,7 +174,11 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
       }
     } catch {
       fail(controller.signal.aborted ? "Stopped." : "The model did not respond. Your canvas is unchanged.");
-    } finally { finish(); }
+    } finally {
+      // An answer about something else replaces the example instead of piling on top of it.
+      if (sample.length && !edited) setItems(old=>old.filter(i=>!sample.some(b=>b.id===i.block.id)));
+      finish();
+    }
   }
   return {smart,items,turns,busy,coming,focus,step,setFocus,market,wallets,add,adopt,track,readWallet,refresh:()=>{setAsked(true);setVersion(v=>v+1);},ask,stop,change,remove,undo:past.list.length && !busy ? undo : undefined,clear};
 }

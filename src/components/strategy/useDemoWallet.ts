@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   closeRun, currentRun, DemoError, newBook, readBook,
-  type DemoBook, type DemoInput, type StrategyRunRecord,
+  type DemoInput, type StrategyRunRecord,
 } from "@/lib/demo/ledger";
-import { runDemo, type RunAction } from "@/lib/demo/run";
+import { runDemo } from "@/lib/demo/run";
 import { readSnapshot, serializeDemoWrite, subscribeDemo, unavailable } from "@/lib/demo/storage";
 import type { Plan } from "@/lib/strategy/schema";
 
-type Operation = {action:RunAction; id:number; original?:StrategyRunRecord};
-type Trial = {book:DemoBook;input:DemoInput;raw:string|null};
+type Operation = {id:number; original?:StrategyRunRecord};
 const serverSnapshot=()=>undefined;
 
 function load(raw:ReturnType<typeof readSnapshot>|undefined) {
@@ -36,16 +35,14 @@ function highlight(ms:number,signal:AbortSignal) {
   });
 }
 
-export function useDemoWallet(plan:Plan,revisionOf?:string) {
+export function useDemoWallet(plan:Plan) {
   const raw=useSyncExternalStore(subscribeDemo,readSnapshot,serverSnapshot);
   const {book,fault}=useMemo(()=>load(raw),[raw]);
-  const {run,conflict}=useMemo(()=>book ? currentRun(book,plan,revisionOf) : {},[plan,book,revisionOf]);
+  const {run,conflict}=useMemo(()=>book ? currentRun(book,plan) : {},[plan,book]);
   const pending=useRef<AbortController|null>(null);
   const [operation,setOperation]=useState<Operation>();
-  const [trial,setTrial]=useState<Trial>();
   const [problem,setProblem]=useState<{error:DemoError;raw:typeof raw}>();
   const issue=problem?.raw===raw ? problem?.error : undefined;
-  const needsRefresh=issue?.code==="missing" || issue?.code==="stale" || issue?.code==="pool";
   function report(error:DemoError) {
     setProblem({error,raw:readSnapshot()});
   }
@@ -61,31 +58,17 @@ export function useDemoWallet(plan:Plan,revisionOf?:string) {
     };
   },[]);
 
-  function clear() {
-    setTrial(undefined);
-    setProblem(undefined);
-  }
-
-  async function start(action:RunAction,input:DemoInput) {
+  async function start(input:DemoInput) {
     if (pending.current || !book || conflict || raw===undefined || raw===unavailable || input.plan!==plan) return;
     const controller=new AbortController();
     pending.current=controller;
-    clear();
-    const play=(commit:(next:DemoBook)=>void)=>runDemo(book,input,action,{
-      signal:controller.signal,commit,
-      beforeStep:async id=>{
-        setOperation({action,id,original:run});
-        await highlight(action==="dry-run" ? 155 : action==="batch" ? 660 : 320,controller.signal);
-      },
-    });
-    setOperation({action,id:(run?.steps.length??0)+1,original:run});
+    setProblem(undefined);
+    setOperation({id:(run?.steps.length??0)+1,original:run});
     try {
-      if (action==="dry-run") {
-        const preview=await play(()=>{throw new DemoError("unexpected");});
-        if (!controller.signal.aborted) setTrial({book:preview,input,raw});
-      } else {
-        await serializeDemoWrite(raw,play);
-      }
+      await serializeDemoWrite(raw,commit=>runDemo(book,input,"batch",{signal:controller.signal,commit,beforeStep:async id=>{
+        setOperation({id,original:run});
+        await highlight(660,controller.signal);
+      }}));
     } catch (e) {
       if (!controller.signal.aborted) report(failure(e));
     } finally {
@@ -102,7 +85,7 @@ export function useDemoWallet(plan:Plan,revisionOf?:string) {
     const controller=new AbortController();
     pending.current=controller;
     setSaving(true);
-    clear();
+    setProblem(undefined);
     try {
       await serializeDemoWrite(raw,async commit=>{
         controller.signal.throwIfAborted();
@@ -120,8 +103,7 @@ export function useDemoWallet(plan:Plan,revisionOf?:string) {
     }
   }
 
-  return {book,run,conflict,raw,operation,issue,fault,needsRefresh,trial:trial?.raw===raw ? trial : undefined,
-    pinned:operation ? operation.original : run,busy:!!operation || saving,
-    clear,start,stop:()=>pending.current?.abort(),manage};
+  return {book,run,conflict,raw,operation,issue,fault,pinned:operation ? operation.original : run,busy:!!operation || saving,
+    start,stop:()=>pending.current?.abort(),manage};
 }
 export type DemoWallet=ReturnType<typeof useDemoWallet>;

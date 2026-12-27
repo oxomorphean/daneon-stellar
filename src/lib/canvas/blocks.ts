@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { exitAssets, type ExitAsset, type Live } from "../market/types";
+import type { Live } from "../market/types";
 import { units } from "../payments/amount";
-import { LARGEST } from "../exit/exit";
-import { build, checkDesk, coins, deskEnv, deskNames, exposure, legKinds, MAX_LEGS, run, sampleDesk, type DeskTerms } from "../sim/desk";
+import { MOST, named, unitIn } from "../exit/sell";
+import { build, checkDesk, deskEnv, deskNames, legKinds, MAX_LEGS, run, sampleDesk, tilt, type DeskTerms } from "../sim/desk";
 import { sampleTerms, type Terms } from "../sim/loan";
 import { amount, N } from "../sim/sentence";
 import { actions, checkPlan, MAX_STEPS } from "../strategy/schema";
@@ -30,16 +30,17 @@ const id=z.string().regex(/^[a-z][a-z0-9_]{0,19}$/), title=z.string().trim().min
 const base={id,title,wide:z.boolean().default(false)};
 const range=(low:number,high:number)=>z.number().min(low).max(high);
 const unique=<T,>(list:T[])=>new Set(list).size===list.length;
-const asset=z.enum(exitAssets as [ExitAsset,...ExitAsset[]]);
 const text=z.string().max(28), unit=z.string().trim().max(10).default("");
 
 /** `wallet` asks the browser to fill in the real collateral and debt of an account it has read. */
-const loan=z.strictObject({...base,type:z.literal("loan"),wallet:walletId.optional(),xlm:range(1,1e9),ltv:range(0,100),use:z.enum(["keep","buy"]).default("keep"),
+const loan=z.strictObject({...base,type:z.literal("loan"),wallet:walletId.optional(),xlm:range(1,1e9),ltv:range(0,100).default(40),
+  /** USDC already owed. It stands in for the percentage, which then follows the live price. */debt:range(.01,1e9).optional(),use:z.enum(["keep","buy"]).default("keep"),
   loops:z.int().min(1).max(6).default(1),days:z.int().min(1).max(365).default(30),shock:range(-90,100).default(-30),
   controls:z.array(z.enum(["shock","ltv","xlm","loops","days"])).max(5).refine(unique).default(["shock","ltv"]),
-  show:z.array(z.enum(["scene","numbers","shocks"])).min(1).max(3).refine(unique).default(["scene","numbers"])});
-const exit=z.strictObject({...base,type:z.literal("exit"),asset,amount:range(1,LARGEST),limit:range(.05,50).default(1)});
-const compare=z.strictObject({...base,type:z.literal("compare"),assets:z.array(asset).min(2).max(5).refine(unique),amount:range(1,LARGEST)});
+  show:z.array(z.enum(["scene","numbers","shocks","rescue"])).min(1).max(4).refine(unique).default(["scene","numbers"])});
+const exit=z.strictObject({...base,type:z.literal("exit"),asset:z.enum(listed),amount:range(.0000001,MOST),
+  /** Whether the amount counts tokens or their worth in USDC. */unit:z.enum(["token","USDC"]).default("token"),limit:range(.05,50).default(1)});
+const compare=z.strictObject({...base,type:z.literal("compare"),assets:z.array(z.enum(listed)).min(2).max(5).refine(unique),amount:range(1,1e6)});
 const price=z.strictObject({...base,type:z.literal("price"),assets:z.array(z.enum(listed)).min(1).max(4).refine(unique).default(["XLM"]),days:z.union([z.literal(30),z.literal(60),z.literal(90),z.literal(180)]).default(30)});
 const rates=z.strictObject({...base,type:z.literal("rates")});
 const plan=z.strictObject({...base,type:z.literal("plan"),capital:text,asset:text,
@@ -57,10 +58,11 @@ const token=z.strictObject({...base,type:z.literal("token"),asset:z.enum(listed)
 const swap=z.strictObject({...base,type:z.literal("swap"),side:z.enum(["buy","sell"]).default("buy"),asset:z.enum(listed),pay:pay.default("USDC"),amount:range(.0000001,1e9)});
 
 /** Steps that feed each other. `metrics` are extra figures the model writes as formulas. */
-const strategy=z.strictObject({...base,type:z.literal("strategy"),amount:range(1,1e9),asset:z.enum(coins),
-  legs:z.array(z.strictObject({id,kind:z.enum(legKinds),from:z.array(z.strictObject({id,share:range(1,100)})).min(1).max(2)})).min(1).max(MAX_LEGS),
+const strategy=z.strictObject({...base,type:z.literal("strategy"),amount:range(.000001,1e9),asset:z.enum(tokens),
+  legs:z.array(z.strictObject({id,kind:z.enum(legKinds),from:z.array(z.strictObject({id,share:range(1,100)})).min(1).max(2),
+    to:z.enum(tokens).optional(),times:z.int().min(2).max(60).optional()})).min(1).max(MAX_LEGS),
   /** What the model meant this to gain from. The server compares it with the legs. */view:z.enum(["up","down","flat"]).optional(),
-  shock:range(-90,100).default(0),days:z.int().min(1).max(365).default(30),fee:range(0,200).default(0),
+  shock:range(-90,100).default(0),/** Tokens moved apart from the rest. */moves:z.partialRecord(z.enum(listed),range(-90,100)).default({}),days:z.int().min(1).max(365).default(30),fee:range(0,200).default(0),
   show:z.array(z.enum(["numbers","graph","payoff","parts","shocks","steps"])).min(1).max(6).refine(unique).default(["numbers","graph","payoff","parts","shocks","steps"]),
   metrics:z.array(z.strictObject({label:title,expr,unit})).max(3).default([])});
 
@@ -100,16 +102,27 @@ export function formulas(block:BlockOf<"tool">) {
 /** Legs that do the opposite of what was meant are the one mistake a schema cannot see. */
 export function checkView(block:BlockOf<"strategy">) {
   if (!block.view) return;
-  const start={...block,shock:0}, nodes=build(start,sampleDesk), tilt=exposure(start,nodes,sampleDesk)*sampleDesk.price/nodes[0].value;
-  const fits=block.view==="up" ? tilt>.1 : block.view==="down" ? tilt<-.05 : Math.abs(tilt)<.3;
-  if (!fits) throw new Error('view is "'+block.view+'" but these legs behave like '+tilt.toFixed(2)+" times the capital in XLM; positive gains when XLM rises, negative when it falls. Change the legs to match");
+  const start={...block,shock:0,moves:{}}, nodes=build(start,sampleDesk), lean=tilt(start,nodes,sampleDesk)/nodes[0].value;
+  const fits=block.view==="up" ? lean>.1 : block.view==="down" ? lean<-.05 : Math.abs(lean)<.3;
+  if (!fits) throw new Error('view is "'+block.view+'" but these legs behave like '+lean.toFixed(2)+" times the capital held in market tokens; positive gains when they rise, negative when they fall. Change the legs to match");
 }
+/** What the person wrote decides which token leaves and what the figure counts. A model that disagrees is corrected or refused. */
+export function checkWords(block:Block,words:string,locale:"vi"|"en",before?:Block):Block {
+  if (locale==="en" && VIETNAMESE.test(labels(block).join(" ")) && !VIETNAMESE.test(words)) throw new Error("LANG is en, so every title, label and unit must be in English");
+  if (block.type!=="exit" && block.type!=="compare") return block;
+  const asked=named(words), known=before?.type==="exit" ? [before.asset] : before?.type==="compare" ? before.assets : [];
+  const chosen=block.type==="exit" ? [block.asset] : block.assets;
+  if (asked.length && !chosen.some(a=>asked.includes(a) || known.includes(a))) throw new Error("the person named "+asked.join(", ")+", not "+chosen.join(", "));
+  return block.type==="exit" ? {...block,unit:unitIn(words,block.asset,block.amount)??block.unit} : block;
+}
+const VIETNAMESE=/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu;
+const labels=(block:Block)=>[block.title,...(block.type==="tool" ? [...block.inputs,...block.outputs,...(block.plot ? [block.plot] : [])].flatMap(i=>[i.label,i.unit]) : block.type==="strategy" ? block.metrics.flatMap(m=>[m.label,m.unit]) : [])];
 const metricNames=new Set<string>([...liveNames,...deskNames]);
 export const metrics=(block:BlockOf<"strategy">)=>block.metrics.map(m=>parse(m.expr,metricNames));
 
 function figures(block:Block):number[] {
   switch(block.type) {
-    case "loan":return [block.xlm,block.ltv,Math.abs(block.shock)];
+    case "loan":return [block.xlm,block.debt??block.ltv,...(block.shock ? [Math.abs(block.shock)] : [])];
     case "exit":return [block.amount];
     case "swap":return [block.amount];
     case "compare":return [block.amount];
@@ -128,7 +141,16 @@ export function assumes(block:Block,words:string,before?:Block) {
 }
 
 export const turnSchema=z.strictObject({role:z.enum(["user","assistant"]),text:z.string().max(MAX_ASK)});
-export const askSchema=z.strictObject({text:z.string().trim().min(1).max(MAX_ASK),locale:z.enum(["vi","en"]),focus:id.optional(),step:id.optional(),page:z.enum(tokens).optional(),
+const quantity=z.string().max(20).refine(s=>{try {units(s,true);return true;} catch {return false;}});
+const position=z.union([
+  z.strictObject({kind:z.enum(["supply","collateral","debt"]),coin:pay,amount:quantity}),
+  z.strictObject({kind:z.literal("pool"),shares:quantity,XLM:quantity,USDC:quantity}),
+]);
+const ran=z.strictObject({id,done:z.int().nonnegative(),total:z.int().positive().max(MAX_LEGS)}).refine(r=>r.done<=r.total);
+export const askSchema=z.strictObject({text:z.string().trim().min(1).max(MAX_ASK),locale:z.enum(["vi","en"]),focus:id.optional(),step:id.optional(),
+  /** The blocks are the app's example, not the person's work. */
+  sample:z.boolean().optional(),
+  positions:z.array(position).max(6).optional(),ran:z.array(ran).max(6).optional(),
   turns:z.array(turnSchema).max(8),blocks:z.array(blockSchema).max(MAX_BLOCKS),wallets:z.array(briefSchema).max(3).default([])});
 export type Ask=z.infer<typeof askSchema>;
 

@@ -3,8 +3,9 @@ import { decimal, units } from "../payments/amount";
 import { HOUR, requireData } from "../market/types";
 import { getReserves } from "../market/server/blend";
 import { batches, cached, HORIZON, request, sourced } from "../market/server/transport";
+import { tokensFor, type Unit } from "../exit/sell";
 import { listed, TOKENS, type Token } from "./tokens";
-import { answers, type Board, type BoardRow, type Book, type Candle, type Candles, type Earn, type Facts, type Frame, type Quoted, type Series, type Span, type TradeRequest, type Trades } from "./types";
+import { answers, type Board, type BoardRow, type Book, type Candle, type Candles, type Earn, type Frame, type Quoted, type Series, type Span, type TradeRequest } from "./types";
 
 const DAY=24*HOUR, MINUTE=60_000;
 type Quote="USDC"|"XLM";
@@ -123,24 +124,15 @@ export const getCandles=(asset:Token,quote:Quote,frame:Frame)=>candleCache([asse
 
 const ladder=z.array(z.object({price:num,amount:num})).max(200);
 const bookShape=z.object({bids:ladder,asks:ladder});
-const tradeShape=z.object({_embedded:z.object({records:z.array(z.object({id:z.string().max(60),ledger_close_time:z.string(),trade_type:z.string(),base_amount:num,base_is_seller:z.boolean(),
-  price:z.object({n:z.coerce.number().positive(),d:z.coerce.number().positive()})})).max(200)})});
 /** Horizon gives bid sizes in the quote asset, so they are turned into the base token here. */
 export function levels(raw:unknown) {
   const {bids,asks}=bookShape.parse(raw), clean=(l:{price:number;amount:number}[])=>l.filter(v=>v.price>0 && v.amount>0);
   const merge=(l:[number,number][])=>[...l.reduce((m,[p,a])=>m.set(p,(m.get(p)??0)+a),new Map<number,number>())].slice(0,20);
   return {bids:merge(clean(bids).map(v=>[v.price,v.amount/v.price])),asks:merge(clean(asks).map(v=>[v.price,v.amount]))};
 }
-const bookCache=cached<Book>(18_000,20_000,60), tapeCache=cached<Trades>(18_000,20_000,60);
+const bookCache=cached<Book>(18_000,20_000,60);
 export const getBook=(asset:Token,quote:Quote)=>bookCache(asset+quote,signal=>sourced("Stellar",async()=>
   answers.book.parse({at:Date.now(),...levels(await get("/order_book",{...side("selling",asset),...side("buying",quote),limit:"40"},signal))})));
-/** The "seller" in a Horizon trade is the resting offer, so a base seller means the taker bought. */
-export const getTrades=(asset:Token,quote:Quote)=>tapeCache(asset+quote,signal=>sourced("Stellar",async()=>{
-  const raw=await get("/trades",{...side("base",asset),...side("counter",quote),order:"desc",limit:"30"},signal);
-  return answers.trades.parse({at:Date.now(),rows:tradeShape.parse(raw)._embedded.records.filter(t=>t.base_amount>0).map(t=>
-    ({id:t.id,at:Date.parse(t.ledger_close_time),price:t.price.n/t.price.d,amount:t.base_amount,buy:t.base_is_seller,pool:t.trade_type==="liquidity_pool"}))});
-}));
-
 const paths=z.object({_embedded:z.object({records:z.array(z.object({source_asset_type:z.string(),source_asset_code:z.string().optional(),source_asset_issuer:z.string().optional(),source_amount:z.string(),
   destination_asset_type:z.string(),destination_asset_code:z.string().optional(),destination_asset_issuer:z.string().optional(),destination_amount:z.string(),
   path:z.array(z.object({asset_type:z.string(),asset_code:z.string().optional()})).max(6)})).max(200)})});
@@ -160,6 +152,32 @@ export const getQuote=(from:Token,to:Token,amount:string)=>quoteCache([from,to,a
   return answers.quote.parse({at:Date.now(),received:full ? decimal(full.got) : null,via:full?.via??[],impact});
 }));
 
+/** Horizon is asked what brings exactly this much USDC, so one small sale suits a token of any price. */
+const SMALL="10";
+const pays=z.object({_embedded:z.object({records:z.array(z.object({source_asset_type:z.string(),source_asset_code:z.string().optional(),source_asset_issuer:z.string().optional(),source_amount:z.string()})).max(200)})});
+const rateCache=cached<number|null>(20_000,20_000,40);
+/** USDC for one token when a little is sold. Null when no buyer is found. */
+const smallRate=(asset:Token)=>rateCache(asset,async signal=>{
+  const {issuer}=TOKENS[asset];
+  const rows=pays.parse(await get("/paths/strict-receive",{source_assets:issuer ? asset+":"+issuer : "native",...side("destination","USDC"),destination_amount:SMALL},signal))._embedded.records;
+  requireData(rows.every(r=>(r.source_asset_issuer??null)===issuer && (r.source_asset_code??"XLM")===asset),"Unexpected path, asset issuer or source amount.");
+  const least=rows.map(r=>units(r.source_amount,true)).filter(n=>n>0n).reduce<bigint|null>((a,b)=>a===null || b<a ? b : a,null);
+  const sold=least===null ? null : await route(asset,"USDC",least,signal);
+  return sold && Number(sold.got)/Number(least);
+});
+const saleCache=cached<Awaited<ReturnType<typeof route>>>(20_000,20_000,160);
+/** Every size is a quote of its own for the exact amount. Nothing between two sizes is estimated. */
+export const getExit=(asset:Token,unit:Unit,sizes:string[])=>sourced("Stellar paths",async()=>{
+  const rate=await smallRate(asset);
+  if (rate===null) return answers.exit.parse({at:Date.now(),asset,rate,rows:[]});
+  const wanted=sizes.map(size=>({size,sold:tokensFor(size,unit,rate)})).filter(r=>r.sold>0n);
+  const rows=await batches(wanted,3,async({size,sold})=>{
+    const best=await saleCache([asset,sold].join(),signal=>route(asset,"USDC",sold,signal));
+    return {size,sold:decimal(sold),received:best && decimal(best.got),via:best?.via??[]};
+  });
+  return answers.exit.parse({at:Date.now(),asset,rate,rows});
+});
+
 const dailyCache=cached<Bar[]>(3*HOUR,25_000,60);
 const daily=(asset:Token,quote:Quote)=>dailyCache(asset+quote,signal=>{const to=Math.floor(Date.now()/DAY)*DAY+DAY;return readBars(asset,quote,DAY,to-181*DAY,to,signal);});
 export const getSeries=(assets:Token[],days:Span):Promise<Series>=>sourced("Stellar",async()=>{
@@ -171,18 +189,6 @@ export const getSeries=(assets:Token[],days:Span):Promise<Series>=>sourced("Stel
   return answers.series.parse({at:now,lines});
 });
 
-const assetShape=z.object({_embedded:z.object({records:z.array(z.object({asset_code:z.string(),asset_issuer:z.string(),accounts:z.object({authorized:z.int().nonnegative()}),
-  balances:z.object({authorized:num}),flags:z.object({auth_required:z.boolean(),auth_revocable:z.boolean(),auth_clawback_enabled:z.boolean()})})).max(1)})});
-const factCache=cached<Facts>(1.5*HOUR,20_000,30);
-export const getFacts=(asset:Token)=>factCache(asset,signal=>sourced("Stellar",async()=>{
-  const {issuer}=TOKENS[asset], none={at:Date.now(),holders:null,supply:null,domain:null,freeze:false,clawback:false,approval:false};
-  if (!issuer) return none;
-  const [raw,owner]=await Promise.all([get("/assets",{asset_code:asset,asset_issuer:issuer},signal),request(HORIZON+"/accounts/"+issuer,undefined,signal)]);
-  const row=assetShape.parse(raw)._embedded.records[0], home=z.object({home_domain:z.string().max(64).optional()}).parse(owner).home_domain;
-  requireData(row?.asset_code===asset && row.asset_issuer===issuer,"Unexpected asset in the response.");
-  return answers.facts.parse({...none,holders:row.accounts.authorized,supply:row.balances.authorized,domain:home || null,freeze:row.flags.auth_revocable,clawback:row.flags.auth_clawback_enabled,approval:row.flags.auth_required});
-}));
-
 export const getEarn=async():Promise<Earn>=>answers.earn.parse(await getReserves());
 
 export function answer(input:TradeRequest) {
@@ -190,10 +196,9 @@ export function answer(input:TradeRequest) {
     case "board":return getBoard();
     case "candles":return getCandles(input.asset,input.quote,input.frame);
     case "book":return getBook(input.asset,input.quote);
-    case "trades":return getTrades(input.asset,input.quote);
     case "quote":return getQuote(input.from,input.to,input.amount);
     case "series":return getSeries(input.assets,input.days);
-    case "facts":return getFacts(input.asset);
     case "earn":return getEarn();
+    case "exit":return getExit(input.asset,input.unit,input.sizes);
   }
 }

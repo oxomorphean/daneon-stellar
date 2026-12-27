@@ -1,13 +1,8 @@
 import { useLanguage } from "@/lib/language";
 import type { FlowNode } from "@/lib/strategy/compiler";
-import type { Provider } from "@/lib/strategy/providers";
 import { localizedError } from "@/lib/localized-error";
 
-export const sourceLabel: Record<Provider,string> = {
-  deepseek:"DeepSeek",device:"Local AI",remote:"Remote AI",offline:"Offline rules",
-};
 const labels:Record<string,string> = {
-  "Local AI":"AI trên máy","Remote AI":"AI từ xa","Offline rules":"Ngoại tuyến","Example":"Sơ đồ mẫu","Edited":"Đã chỉnh sửa",
   "Starting balance":"Vốn ban đầu","Fully allocated":"Đã phân bổ hết","Deposit":"Tiền gửi","Loan principal":"Nợ gốc",
   "Equal share":"Chia đều","Payment":"Chi trả","Remaining balance":"Phần còn lại","Reserve":"Dự phòng",
   "Pending":"Đang chờ","Manual":"Nhập tay","Days":"Số ngày","Number of buys":"Số lần mua","allocation":"tỷ lệ phân bổ",

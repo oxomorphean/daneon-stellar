@@ -41,8 +41,9 @@ describe("The signing contract",()=>{
     expect(keeps(least,[{stepId:1,amount:"99.5",asset:"XLM"}])).toBe(true);
     for (const offered of [[],[{stepId:1,amount:"99.4999999",asset:"XLM"}],[{stepId:1,amount:"100",asset:"AQUA"}],[{stepId:2,amount:"100",asset:"XLM"}]]) expect(keeps(least,offered)).toBe(false);
   });
-  it("ships without a service, so nothing claims to sign for real",()=>{
-    expect(testnetSettlement).toBeUndefined();
+  it("separates real Testnet settlement from rehearsal",()=>{
+    expect(testnetSettlement.rehearsal).toBeUndefined();
+    expect(testnetSettlement.submit).toBeTypeOf("function");
     expect(rehearsal.rehearsal).toBe(true);
   });
   it("rehearses a lost result as a pending order that blocks the next one",async()=>{

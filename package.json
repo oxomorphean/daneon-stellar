@@ -2,14 +2,12 @@
   "name": "daneon-stellar",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": { "node": "^22.12.0 || ^24.0.0 || >=26" },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3401",
-    "demo:ai": "sh scripts/strategy-demo.sh",
-    "start:deepseek": "node scripts/start-deepseek.mjs",
-    "ai:local": "sh scripts/local-ai.sh",
-    "ai:strategy": "sh scripts/local-ai.sh strategy",
+    "demo": "next build && node scripts/start.mjs",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3401",
     "typecheck": "next typegen && tsc --noEmit",
@@ -17,8 +15,6 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "verify:receipts": "node --import tsx scripts/verify-receipts.ts",
-    "verify:markets": "node --import tsx scripts/verify-markets.ts",
-    "test:testnet": "tsx scripts/testnet.ts",
     "verify": "npm run typecheck && npm run lint && npm test && npm run build"
   },
   "dependencies": {

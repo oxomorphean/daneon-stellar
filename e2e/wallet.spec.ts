@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_KEY } from "../src/lib/demo/storage";
+import { draw, goLive, hold, home, rehearsal, swap } from "./board";
 
-const rehearsal="http://127.0.0.1:3413", address="GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+const address="GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 test.skip(process.env.LIVE_AI==="1" || process.env.LIVE_MARKETS==="1","Uses mocked answers");
 test.use({locale:"vi-VN"});
 
@@ -9,7 +10,6 @@ async function market(page:Page) {
   await page.route("**/api/trade",route=>{
     const ask=route.request().postDataJSON(), at=Date.now();
     if (ask.kind==="quote") return route.fulfill({json:{at,received:(Number(ask.amount)*10).toFixed(1),via:[],impact:.1}});
-    if (ask.kind==="earn") return route.fulfill({json:{at,ledger:100,rows:["USDC","XLM","EURC"].map(asset=>({asset,supply:6,borrow:8,used:.9,supplied:1e6,borrowed:5e5,collateral:.95}))}});
     return route.fulfill({status:502,json:{message:"The market source did not respond."}});
   });
 }
@@ -27,37 +27,33 @@ async function connect(page:Page,label="Kết nối ví diễn tập") {
   await wallet(page).locator("summary").click();
   await wallet(page).getByRole("button",{name:label}).click();
 }
-async function hold(page:Page) {
-  const button=page.getByRole("button",{name:"Giữ để ký"});
-  await expect(button).toBeEnabled();
-  const box=(await button.boundingBox())!;
-  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.waitForTimeout(1300);await page.mouse.up();
-}
 async function review(page:Page,outcome?:string) {
   await page.getByRole("button",{name:"Mua XLM",exact:true}).click();
   if (outcome) await page.getByRole("combobox",{name:"Tình huống diễn tập"}).selectOption({label:outcome});
 }
+/** A buy order for XLM on the canvas. */
+async function order(page:Page,at=rehearsal) { await market(page);await draw(page,at,swap("XLM"));await goLive(page);await expect(page.getByRole("button",{name:"Mua XLM",exact:true})).toBeEnabled(); }
 const stored=(page:Page)=>page.evaluate(key=>localStorage.getItem(key),DEMO_KEY);
 
 test.describe("The wallet button",()=>{
   test("says when the extension is missing or declines",async({page})=>{
-    await market(page);await page.goto("/market");
+    await page.goto(home);
     await connect(page,"Kết nối Varial");
     await expect(wallet(page).getByRole("alert")).toContainText("Chưa thấy Varial",{timeout:9000});
     await fakeExtension(page,"testnet",true);await page.reload();
     await connect(page,"Kết nối Varial");
     await expect(wallet(page).getByRole("alert")).toContainText("từ chối kết nối");
   });
-  test("connects, survives a reload, and keeps orders in the demo wallet without a service",async({page})=>{
-    await fakeExtension(page,"mainnet");await market(page);await page.goto("/trade/XLM");
+  test("connects, survives a reload, and keeps a Mainnet wallet away from signing",async({page})=>{
+    await fakeExtension(page,"mainnet");await order(page,home);
     await connect(page,"Kết nối Varial");
     await expect(wallet(page).locator("summary")).toHaveText("GA5Z…KZVN");
     await expect(wallet(page)).toContainText("Mainnet");
     await expect(wallet(page).getByRole("radio",{name:"Ví này"})).toBeDisabled();
-    await expect(wallet(page)).toContainText("Lệnh vẫn ghi vào ví demo");
+    await expect(wallet(page)).toContainText("Chuyển Varial sang Testnet để ký");
     await page.reload();
     await expect(wallet(page).locator("summary")).toHaveText("GA5Z…KZVN");
-    await review(page);
+    await order(page,home);await review(page);
     await expect(page.getByRole("dialog")).toContainText("Demo, chưa gửi lên mạng");
     await page.getByRole("button",{name:"Quay lại"}).click();
     await wallet(page).locator("summary").click();
@@ -70,7 +66,7 @@ test.describe("The wallet button",()=>{
 
 test.describe("Signing, rehearsed",()=>{
   test("walks a swap from wallet to receipt and never calls it real",async({page})=>{
-    await market(page);await page.goto(rehearsal+"/trade/XLM");
+    await order(page);
     await connect(page);
     await expect(wallet(page)).toContainText("Diễn tập");
     await page.keyboard.press("Escape");
@@ -95,7 +91,7 @@ test.describe("Signing, rehearsed",()=>{
   });
   test("explains each refusal and lets the person try again",async({page})=>{
     test.setTimeout(60_000);
-    await market(page);await page.goto(rehearsal+"/trade/XLM");
+    await order(page);
     await connect(page);await page.keyboard.press("Escape");
     const alert=page.getByRole("dialog").getByRole("alert");
     for (const [outcome,words] of [["Từ chối ký","Bạn đã từ chối ký"],["Stellar từ chối","Stellar đã từ chối"],["Hết hạn","đã hết hạn"]]) {
@@ -115,7 +111,7 @@ test.describe("Signing, rehearsed",()=>{
     }
   });
   test("never offers a second signature while a result is unknown",async({page})=>{
-    await market(page);await page.goto(rehearsal+"/trade/XLM");
+    await order(page);
     await connect(page);await page.keyboard.press("Escape");
     await review(page,"Mất kết quả");await hold(page);
     const dialog=page.getByRole("dialog");
@@ -131,22 +127,25 @@ test.describe("Signing, rehearsed",()=>{
     await dialog.getByRole("button",{name:"Kiểm tra lại"}).click();
     await expect(dialog.getByRole("button",{name:"Giữ để ký"})).toBeEnabled();
   });
-  test("signs a Blend deposit, and leaves the demo wallet one tap away",async({page})=>{
-    await market(page);await page.goto(rehearsal+"/earn");
-    await connect(page);await page.keyboard.press("Escape");
-    await page.getByRole("button",{name:"Gửi USDC"}).click();
-    await hold(page);
-    await expect(page.getByRole("dialog",{name:"Đã gửi vào Blend"})).toBeVisible();
+  test("signs a plan with the connected wallet, and leaves the demo wallet one tap away",async({page})=>{
+    await draw(page,rehearsal,{id:"plan",type:"plan",title:"Gửi Blend",wide:true,capital:"500",asset:"USDC",steps:[{parent:0,kind:"lend",size:"100%",target:"Blend",rate:"6",term:"90"}]});
+    await page.getByRole("button",{name:"Xem lại và ký"}).click();
+    const dialog=page.getByRole("dialog");
+    await dialog.getByRole("radio",{name:/Diễn tập Testnet/}).check({force:true});
+    await dialog.getByRole("button",{name:"Kết nối ví"}).click();
+    await dialog.getByRole("button",{name:"Ký và gửi"}).click();
+    await expect(dialog.getByRole("heading",{name:"Đã hoàn tất"})).toBeVisible({timeout:15_000});
+    await expect(dialog).toContainText("Mã diễn tập");
     expect(await stored(page)).toBeNull();
-    await page.getByRole("button",{name:"Xong"}).click();
-    await wallet(page).locator("summary").click();
+    await dialog.getByRole("button",{name:"Xong"}).click();
+    await order(page);await connect(page);
     await wallet(page).getByRole("radio",{name:"Ví demo"}).check({force:true});
     await page.keyboard.press("Escape");
-    await page.getByRole("button",{name:"Gửi USDC"}).click();
+    await review(page);
     await expect(page.getByRole("dialog")).toContainText("Demo, chưa gửi lên mạng");
   });
   for (const width of [360,390,768,1280,1440]) test(`fits the wallet menu and review at ${width}px`,async({page})=>{
-    await page.setViewportSize({width,height:width<700 ? 740 : 860});await market(page);await page.goto(rehearsal+"/trade/XLM");
+    await page.setViewportSize({width,height:width<700 ? 740 : 860});await order(page);
     await connect(page);
     const inside=(selector:string)=>page.locator(selector).evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && el.scrollWidth<=el.clientWidth+1;});
     expect(await inside(".account > div")).toBe(true);

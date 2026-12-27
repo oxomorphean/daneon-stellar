@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { decimal, units } from "../../payments/amount";
-import { EXIT_ISSUERS, exitSchema, HOUR, ISSUER, liveSchema, other, positive, requireData, type ExitAsset, type ExitQuotes, type Leg, type Live, type PriceRow, type QuoteInput, type SymbolCode } from "../types";
+import { HOUR, ISSUER, liveSchema, other, positive, requireData, type Live, type PriceRow, type QuoteInput, type SymbolCode } from "../types";
 import { getPool } from "./blend";
 import { batches, cached, HORIZON, request, sourced } from "./transport";
 
@@ -10,64 +10,29 @@ const paths=z.object({_embedded:z.object({records:z.array(z.object({
   source_amount:positive,destination_amount:positive,path:z.array(z.unknown()).max(5),
 })).max(200)})});
 
-type Traded=SymbolCode|ExitAsset;
-const issuerOf=(asset:Traded)=>asset==="USDC" ? ISSUER : EXIT_ISSUERS[asset];
-function matches(asset:Traded,type:string,code?:string,issuer?:string) {
-  return asset==="XLM" ? type==="native" && !code && !issuer :
-    type==="credit_alphanum4" && code===asset && issuer===issuerOf(asset);
-}
-
-function bestPath(from:Traded,to:Traded,amount:string,raw:unknown) {
-  const rows=paths.parse(raw)._embedded.records;
-  if (!rows.length) return null;
-  for (const row of rows) {
-    requireData(matches(from,row.source_asset_type,row.source_asset_code,row.source_asset_issuer) &&
-      matches(to,row.destination_asset_type,row.destination_asset_code,row.destination_asset_issuer) &&
-      units(row.source_amount)===units(amount),"Unexpected path, asset issuer or source amount.");
-  }
-  return rows.reduce((a,b)=>units(a.destination_amount)>=units(b.destination_amount) ? a : b);
+function matches(asset:SymbolCode,type:string,code?:string,issuer?:string) {
+  return asset==="XLM" ? type==="native" && !code && !issuer : type==="credit_alphanum4" && code==="USDC" && issuer===ISSUER;
 }
 
 export function bestQuote(input:QuoteInput,raw:unknown) {
-  const best=bestPath(input.from,other(input.from),input.amount,raw);
-  requireData(best,"No Stellar path for this amount.");
+  const from=input.from, to=other(from), rows=paths.parse(raw)._embedded.records;
+  requireData(rows.length,"No Stellar path for this amount.");
+  for (const row of rows) {
+    requireData(matches(from,row.source_asset_type,row.source_asset_code,row.source_asset_issuer) &&
+      matches(to,row.destination_asset_type,row.destination_asset_code,row.destination_asset_issuer) &&
+      units(row.source_amount)===units(input.amount),"Unexpected path, asset issuer or source amount.");
+  }
+  const best=rows.reduce((a,b)=>units(a.destination_amount)>=units(b.destination_amount) ? a : b);
   return {received:decimal(units(best.destination_amount)),at:Date.now(),hops:best.path.length};
 }
 
 const quoteCache=cached<ReturnType<typeof bestQuote>>(20_000,20_000,48);
 function quote(input:QuoteInput) {
-  return quoteCache(input.from+":"+input.amount,signal=>sourced("Stellar paths",async()=>{
-    return bestQuote(input,await readPaths(input.from,other(input.from),input.amount,signal));
-  }));
-}
-
-function readPaths(from:Traded,to:Traded,amount:string,signal:AbortSignal) {
-  const source=issuerOf(from), target=issuerOf(to);
-  const params=new URLSearchParams({
-    source_asset_type:source ? "credit_alphanum4" : "native",source_amount:amount,
-    destination_assets:target ? to+":"+target : "native",
-  });
-  if (source) { params.set("source_asset_code",from); params.set("source_asset_issuer",source); }
-  return request(HORIZON+"/paths/strict-send?"+params,undefined,signal);
-}
-
-const hop=z.object({asset_type:z.string(),asset_code:z.string().optional()});
-export function legIn(from:Traded,to:Traded,amount:string,raw:unknown):Leg|null {
-  const best=bestPath(from,to,amount,raw);
-  return best && {received:decimal(units(best.destination_amount)),at:Date.now(),
-    via:best.path.map(p=>{const {asset_type,asset_code}=hop.parse(p);return asset_type==="native" ? "XLM" : asset_code??"";})};
-}
-const legCache=cached<Leg|null>(20_000,20_000,96);
-const readLeg=(from:Traded,to:Traded,amount:string)=>legCache([from,to,amount].join(":"),signal=>
-  sourced("Stellar paths",async()=>legIn(from,to,amount,await readPaths(from,to,amount,signal))));
-
-/** The sell leg spends the exact amount the buy leg returned, never a rounded one. */
-export async function getExit(asset:ExitAsset,sizes:string[]):Promise<ExitQuotes> {
-  const rows=await batches(sizes,3,async spent=>{
-    const buy=await readLeg("USDC",asset,spent);
-    return {spent,buy,sell:buy && await readLeg(asset,"USDC",buy.received)};
-  });
-  return exitSchema.parse({at:Date.now(),asset,rows});
+  const selling=input.from==="USDC";
+  const params=new URLSearchParams({source_asset_type:selling ? "credit_alphanum4" : "native",source_amount:input.amount,
+    destination_assets:selling ? "native" : "USDC:"+ISSUER,...(selling && {source_asset_code:"USDC",source_asset_issuer:ISSUER})});
+  return quoteCache(input.from+":"+input.amount,signal=>sourced("Stellar paths",async()=>
+    bestQuote(input,await request(HORIZON+"/paths/strict-send?"+params,undefined,signal))));
 }
 
 export async function getLive(blend:boolean,requests:QuoteInput[]):Promise<Live> {

@@ -13,7 +13,6 @@ export function percent(value:number) {
   const text=tenth.format(Math.abs(value));
   return (text==="0" ? "" : value<0 ? minus : "+")+text+"%";
 }
-export const plainPercent=(value:number)=>tenth.format(Math.abs(value))+"%";
 export const price=(value:number)=>value>=1 ? number(3).format(value) : value.toFixed(4);
 export const factor=(value:number)=>value>=10 ? "10+" : ratio.format(Math.floor(value*100+1e-9)/100);
 
