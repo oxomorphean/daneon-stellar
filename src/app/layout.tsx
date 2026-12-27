@@ -16,6 +16,8 @@ import "./room.css";
 import "./forecast.css";
 import "./exit.css";
 import "./canvas.css";
+import "./trade.css";
+import "./strat.css";
 
 export const metadata: Metadata = {
   title: "DaNeon",

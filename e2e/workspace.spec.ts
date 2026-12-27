@@ -35,7 +35,7 @@ test.describe("DaNeon Stellar workspace",()=>{
     await button("Thu gọn").click();
     await expect(page.locator("#starter-list button")).toHaveCount(3);
     await button("Mô phỏng").click();
-    await expect(page.getByRole("link",{name:"Thử chia tiền trên Stellar"})).toBeVisible();
+    await expect(page.locator("#planning-note")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator("#planning-note")).toBeHidden();
     await details.click();
@@ -150,7 +150,7 @@ test.describe("DaNeon Stellar workspace",()=>{
     await start(page);
     await page.getByRole("button",{name:"Trò chuyện"}).click();
     await expect(field(page)).toBeFocused();
-    await chat(page).getByRole("button",{name:"Chia tiền cho nhóm"}).click();
+    await chat(page).getByRole("button",{name:"Chia ra các ví"}).click();
     await expect(field(page)).toHaveValue(/1000 USDC/);
     await field(page).press("Enter");
     await expect(page.locator('[data-kind="pay"]')).toHaveCount(3);
@@ -159,10 +159,10 @@ test.describe("DaNeon Stellar workspace",()=>{
     await chat(page).getByRole("button",{name:"Giải thích bước 2"}).click();
     await field(page).press("Enter");
     await expect(last(page)).toContainText("Bước 2 dùng 250 USDC");
-    await say(page,"Đổi Bình thành 275 XLM");
+    await say(page,"Đổi Grid thành 275 XLM");
     await expect(chat(page).getByRole("alert")).toContainText("cần XLM nhưng nguồn cấp USDC");
     await expect(value(page,"reserve")).toHaveText("50 USDC");
-    await say(page,"Đổi Bình thành 275 USDC");
+    await say(page,"Đổi Grid thành 275 USDC");
     await expect(page.locator('[data-node="2"] .sg-value')).toHaveText("−275 USDC");
     await expect(value(page,"reserve")).toHaveText("25 USDC");
     expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);

@@ -20,12 +20,22 @@ The home page turns a sentence into a flow and signs it with one hold. [Scene te
 
 [Canvas tests](../tests/canvas.test.ts) cover the formula parser, block checks, streaming, the single repair, and refused requests. [Canvas browser tests](../e2e/canvas.spec.ts) use fixed answers in place of DeepSeek and cover editing, undo, failure and five sizes.
 
+[Strategy tests](../tests/desk.test.ts) check the graph against the single-loan model, exact liquidation prices for longs and shorts, impossible graphs, and strategies that point the wrong way.
+
 [Wallet tests](../tests/wallet.test.ts) check loan health, liquidation price, each risk, reserves, route pricing and that no address reaches the model.
+
+### Trading pages
+
+`tests/wallet-connect.test.ts` and `e2e/wallet.spec.ts` cover connecting, a missing or declined extension, the wrong network, and every signing outcome. The extension is simulated in both, and signing runs against the rehearsal service, so no real wallet approval or network submission is claimed for these pages.
+
+`tests/trade.test.ts` covers joined prices, live midpoints, candles, order book units, request limits and exact settlement between any two tokens. `e2e/trade.spec.ts` covers sorting, Back, a signed purchase, a waiting order, a failed source, a missing price, the AI blocks and three screen sizes. Every read is answered inside the test, so neither needs a network.
+
+To see it live: open `/market`, choose AQUA, press **50%**, then **Mua AQUA** and hold the button. Open `/portfolio`. Back on `/trade/AQUA`, ask the chat “Vào AQUA 500 USDC, cắt lỗ 10%, chốt lời 30%”.
 
 ### One-minute demonstration
 
-1. Open [the canvas](http://127.0.0.1:3401) with DeepSeek connected and ask “Mua đều 50 USDC mỗi tuần, nếu XLM lên 0.3 thì sao?” The model invents a calculator. Drag along its chart, then open **Công thức**.
-2. Ask “Thế chấp 10000 XLM, vay 40%, giá rơi 30% thì sao?”, then “đổi sang vay 55%”. The same block changes and the loan is liquidated.
+1. Open [the canvas](http://127.0.0.1:3401) with DeepSeek connected. Let the first example run: XLM falls and little is lost, XLM rises and the loan breaks, one sentence repairs it.
+2. Ask “Tôi nghĩ XLM sẽ giảm, có 1000 USDC thì làm gì?”, then “an toàn hơn”. Compare the two lines. Click **Vay XLM** on the diagram, choose **Sửa bằng lời** and change only that step. Then “thêm chỉ số lãi vay mỗi tháng”.
 3. Paste your own public address: “Kiểm tra ví G…”. Move **Giá XLM đổi**, then choose **Mô phỏng** or **Thử thoát** where a risk offers it.
 4. Ask “Chia 1000 USDC, ưu tiên an toàn”. Move a share, then choose **Mở màn ký**.
 5. Hold **Giữ để ký** for one second.
@@ -84,7 +94,7 @@ The live browser test used disposable keys. Varial account switches, network mis
 
 ## A short payout demonstration
 
-1. Open **Stellar payout demo** from the builder footer. Point to the 1,000 DUSD wallet. Ask why a fully funded request is blocked. Select **Why is An on hold?**
+1. Open `/payments`. Point to the 1,000 DUSD wallet. Ask why a fully funded request is blocked. Select **Why is An on hold?**
 2. Choose **What if Bình gets 250?** Show the 50 DUSD reduction, 750 DUSD total and 250 DUSD remaining. Choose **Keep original** to show that a question changes no payment.
 3. For the AI path, select **Edit**, opt in to the configured model and ask “Nếu đợt này trả Bình 250 thì sao?” Apply the preview. The sample cannot sign.
 4. For a live run, use a separate fresh Testnet session. Recheck the two addresses, issuer and fee limit, then review and sign only if everything matches. Wait for the network result. If presenting an earlier receipt, show its recorded hash and date.

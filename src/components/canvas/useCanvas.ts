@@ -2,14 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language";
 import { assumes, checkBlock, eventSchema, holdsSecret, MAX_ASK, MAX_BLOCKS, readings, sampleReadings, type Block, type CanvasEvent } from "@/lib/canvas/blocks";
 import { composeLocally } from "@/lib/canvas/local";
+import type { Token } from "@/lib/trade/tokens";
 import type { Live } from "@/lib/market/types";
-import { brief, hideAddresses, maskAddresses, walletLoan, walletSchema, type Wallet } from "@/lib/wallet/wallet";
+import { brief, hideAddresses, maskAddresses, shorten, walletLoan, walletSchema, type Wallet } from "@/lib/wallet/wallet";
 import { streamType } from "@/lib/strategy/stream";
 import { useRead } from "../strategy/useMarket";
 
-export type Item={block:Block;assumed:boolean;touched:number};
+/** `before` is what a strategy looked like until the last rewrite, so both can be drawn. */
+export type Item={block:Block;assumed:boolean;touched:number;before?:Block};
+export type Step={id:string;name:string};
 export type Made={id:string;title:string;type:Block["type"];gone?:boolean};
 export type Read={address:string;data?:Wallet;error?:string;loading:boolean};
+/** The model knows wallets as w1, w2. People see the start and end of the address. */
+export const named=(wallets:Record<string,Read>,words:string)=>words.replace(/\bw[1-9]\d?\b/g,id=>wallets[id] ? shorten(wallets[id].address) : id);
 /** `sent` is what the model may see: wallet addresses are replaced by short names. */
 export type Turn={id:number;ask:string;sent:string;reading?:boolean;say:string;made:Made[];error?:string};
 type Start=Extract<CanvasEvent,{type:"start"}>["kind"];
@@ -33,10 +38,11 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
   const [asked,setAsked]=useState(live), [version,setVersion]=useState(0);
   const [items,setItems]=useState<Item[]>([]), [past,setPast]=useState<{list:Item[][];key:string}>({list:[],key:""});
   const [turns,setTurns]=useState<Turn[]>([]), [busy,setBusy]=useState(false), [coming,setComing]=useState<Start>();
-  const [focus,setFocus]=useState<string>(), [wallets,setWallets]=useState<Record<string,Read>>({});
+  const [focus,aim]=useState<string>(), [step,setStep]=useState<Step>(), [wallets,setWallets]=useState<Record<string,Read>>({});
   const count=useRef(0), running=useRef<AbortController>(undefined), names=useRef(new Map<string,string>());
   useEffect(()=>()=>running.current?.abort(),[]);
 
+  function setFocus(id?:string,at?:Step) { aim(id);setStep(at); }
   const reading=useRead<Live>(asked && active ? PROBE : null,version);
   const [seen,setSeen]=useState<Live>();
   if (reading.data && reading.data!==seen) setSeen(reading.data);
@@ -46,7 +52,7 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
   function keep(key="") { setPast(old=>key && key===old.key ? old : {list:[...old.list.slice(-19),items],key}); }
   function place(block:Block,assumed:boolean) {
     const touched=++count.current;
-    setItems(old=>old.some(i=>i.block.id===block.id) ? old.map(i=>i.block.id===block.id ? {block,assumed,touched} : i) : [...old,{block,assumed,touched}]);
+    setItems(old=>old.some(i=>i.block.id===block.id) ? old.map(i=>i.block.id===block.id ? {block,assumed,touched,before:block.type==="strategy" ? i.block : undefined} : i) : [...old,{block,assumed,touched}]);
   }
   /** Adds a block the person asked for from another block. */
   function add(value:object) {
@@ -54,6 +60,11 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
     const block=checkBlock(value);
     if (items.length>=MAX_BLOCKS && !items.some(i=>i.block.id===block.id)) return;
     keep();place(block,false);
+  }
+  function alias(address:string) {
+    const known=names.current.get(address)??"w"+(names.current.size%99+1);
+    names.current.set(address,known);
+    return known;
   }
   async function readWallet(id:string,address:string,signal?:AbortSignal):Promise<Wallet|string> {
     const save=(patch:Partial<Read>)=>setWallets(old=>({...old,[id]:{...old[id],address,loading:false,...patch}}));
@@ -68,16 +79,25 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
       return data;
     } catch { return failed(signal?.aborted ? "Stopped." : "The wallet could not be read. Retry in a moment."); }
   }
+  /** Starts reading an account typed on a page. Undefined when the text is not one address. */
+  function track(address:string) {
+    const {ids,wrong,text}=hideAddresses(address,alias);
+    if (wrong || ids.length!==1 || text!==ids[0]) return;
+    void readWallet(ids[0],address.toUpperCase());
+    return ids[0];
+  }
+  /** Makes an example the person's own, from the moment they change it. */
+  function adopt(blocks:Block[]) { if (busy) return; keep();setItems(blocks.map(block=>({block,assumed:false,touched:0}))); }
   function change(id:string,patch:object,key="") {
     const item=items.find(i=>i.block.id===id);
     if (!item || busy) return false;
     let block:Block;
     try { block=checkBlock({...item.block,...patch}); } catch { return false; }
     keep(id+key);
-    setItems(old=>old.map(i=>i.block.id===id ? {...i,block,assumed:false} : i));
+    setItems(old=>old.map(i=>i.block.id===id ? {...i,block,assumed:false,before:key==="fix" ? i.block : i.before} : i));
     return true;
   }
-  function remove(id:string) { keep();setItems(old=>old.filter(i=>i.block.id!==id));setFocus(old=>old===id ? undefined : old); }
+  function remove(id:string) { keep();setItems(old=>old.filter(i=>i.block.id!==id));if (focus===id) setFocus(undefined); }
   function undo() {
     const previous=past.list.at(-1);
     if (!previous || busy) return;
@@ -86,14 +106,10 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
   function clear() { if (busy) return; if (items.length) keep();setItems([]);setTurns([]);setFocus(undefined); }
   function stop() { running.current?.abort(); }
 
-  async function ask(raw:string) {
+  async function ask(raw:string,page?:Token) {
     const text=raw.trim().slice(0,MAX_ASK);
     if (!text || running.current) return;
-    const id=++count.current, hidden=hideAddresses(text,address=>{
-      const known=names.current.get(address)??"w"+(names.current.size%99+1);
-      names.current.set(address,known);
-      return known;
-    }), sent=hidden.text, words=[...turns.map(turn=>turn.sent),sent].join("\n").replace(/\bw[1-9]\d?\b/g,"");
+    const id=++count.current, hidden=hideAddresses(text,alias), sent=hidden.text, words=[...turns.map(turn=>turn.sent),sent].join("\n").replace(/\bw[1-9]\d?\b/g,"");
     const edit=(change:(turn:Turn)=>Turn)=>setTurns(old=>old.map(turn=>turn.id===id ? change(turn) : turn));
     const fail=(error:string)=>edit(turn=>({...turn,error}));
     setTurns(old=>[...old.slice(-19),{id,ask:maskAddresses(text),sent,say:"",made:[]}]);
@@ -136,7 +152,7 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
     }
     try {
       const response=await fetch("/api/canvas",{method:"POST",cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(70_000)]),
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({text:sent,locale,focus,blocks,wallets:[...read].map(([name,data])=>brief(name,data)),
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({text:sent,locale,focus,step:step?.id,page,blocks,wallets:[...read].map(([name,data])=>brief(name,data)),
           turns:turns.filter(turn=>turn.say).slice(-4).flatMap(turn=>[{role:"user",text:turn.sent},{role:"assistant",text:turn.say}])})});
       if (!response.ok || !response.body || response.headers.get("content-type")?.split(";")[0]!==streamType) {
         const body=await response.json().catch(()=>null) as {message?:unknown}|null;
@@ -154,7 +170,7 @@ export function useCanvas({smart,live,active}:{smart:boolean;live:boolean;active
       fail(controller.signal.aborted ? "Stopped." : "The model did not respond. Your canvas is unchanged.");
     } finally { finish(); }
   }
-  return {smart,items,turns,busy,coming,focus,setFocus,market,wallets,add,readWallet,refresh:()=>{setAsked(true);setVersion(v=>v+1);},ask,stop,change,remove,undo:past.list.length && !busy ? undo : undefined,clear};
+  return {smart,items,turns,busy,coming,focus,step,setFocus,market,wallets,add,adopt,track,readWallet,refresh:()=>{setAsked(true);setVersion(v=>v+1);},ask,stop,change,remove,undo:past.list.length && !busy ? undo : undefined,clear};
 }
 export type CanvasModel=ReturnType<typeof useCanvas>;
 export type Market=CanvasModel["market"];

@@ -35,5 +35,11 @@ export default defineConfig({
     url: "http://127.0.0.1:3412",
     reuseExistingServer: false,
     env: { NEXT_TELEMETRY_DISABLED: "1", DEEPSEEK_API_KEY: "browser-test-only", DEEPSEEK_MODEL: "", DANEON_DEFAULT_ENGINE: "deepseek", DANEON_DEFAULT_LOCALE: "", DANEON_MARKETS: "manual" },
+  }, {
+    // Signing screens against the rehearsal service, which never builds or sends a transaction.
+    command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3413",
+    url: "http://127.0.0.1:3413",
+    reuseExistingServer: false,
+    env: { NEXT_TELEMETRY_DISABLED: "1", DEEPSEEK_API_KEY: "", DANEON_DEFAULT_ENGINE: "", DANEON_DEFAULT_LOCALE: "", DANEON_MARKETS: "manual", DANEON_SETTLEMENT: "rehearsal" },
   }],
 });

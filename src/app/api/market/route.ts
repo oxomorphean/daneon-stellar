@@ -5,7 +5,7 @@ import { getFees } from "@/lib/market/server/fees";
 import { getExit, getLive } from "@/lib/market/server/horizon";
 
 export const runtime="nodejs";
-const limits={live:perMinute(40),exit:perMinute(90),fees:perMinute(20),history:perMinute(40)};
+const limits={live:perMinute(240),exit:perMinute(90),fees:perMinute(20),history:perMinute(120)};
 
 export async function POST(request:Request) {
   const denied=rejectRequest(request);

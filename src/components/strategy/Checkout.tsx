@@ -15,7 +15,7 @@ import { useTestnet } from "./useTestnet";
 type Phase="review"|"sign"|"receipt";
 type RowState="waiting"|"active"|"done"|"failed";
 
-function faultMessage(code:SettlementFault,t:Translate) {
+export function faultMessage(code:SettlementFault,t:Translate) {
   switch(code) {
     case "rejected":return t("Bạn đã từ chối ký. Chưa có khoản tiền nào được gửi.","You declined the signature. Nothing was sent.");
     case "expired":return t("Giao dịch đã hết hạn và không được ghi. Hãy kiểm tra lại.","The transaction expired and was not recorded. Review it again.");
@@ -43,9 +43,10 @@ function StepRow({node,state,minimum,address}:{node:FlowNode;state:RowState;mini
   </li>;
 }
 
-function HashLine({hash}:{hash:string}) {
+export function HashLine({hash,practice}:{hash:string;practice?:boolean}) {
   const {t}=useStrategyLanguage();
   const [copied,setCopied]=useState(false);
+  if (practice) return <p className="pay-hash"><code>{hash}</code><span>{t("Mã diễn tập","Rehearsal reference")}</span></p>;
   return <p className="pay-hash"><code title={hash}>{hash.slice(0,8)}…{hash.slice(-8)}</code>
     <button type="button" className="sg-icon" aria-label={t("Sao chép mã giao dịch","Copy transaction hash")}
       onClick={()=>void navigator.clipboard?.writeText(hash).then(()=>setCopied(true),()=>{})}><ControlIcon name={copied ? "check" : "copy"} size={16}/></button>
@@ -70,7 +71,7 @@ function Addresses({people,live,create}:{people:FlowNode[];live:ReturnType<typeo
   </section>;
 }
 
-function Group({group,many,state,children}:{group:SigningGroup;many:boolean;state?:GroupState;children:ReactNode}) {
+function Group({group,many,state,practice,children}:{group:SigningGroup;many:boolean;state?:GroupState;practice?:boolean;children:ReactNode}) {
   const {t}=useStrategyLanguage();
   const labels:Record<GroupState["status"],string>={
     waiting:"",signing:t("Chờ ví ký…","Waiting for wallet…"),submitting:t("Đang gửi…","Submitting…"),
@@ -83,7 +84,7 @@ function Group({group,many,state,children}:{group:SigningGroup;many:boolean;stat
       <span role={state ? "status" : undefined}>{state && labels[state.status] ? labels[state.status] : group.kind==="blend" ? t("Hợp đồng Blend","Blend contract") :
         group.steps.length>1 ? state ? t("Cùng thành công hoặc cùng hủy","All succeed or none do") : t("Gộp một giao dịch trên Stellar","One transaction on Stellar") : t("Giao dịch Stellar","Stellar transaction")}</span></header>
     <ul>{children}</ul>
-    {hash && <HashLine hash={hash}/>}
+    {hash && <HashLine hash={hash} practice={practice}/>}
   </section>;
 }
 
@@ -166,6 +167,7 @@ export function Checkout({wallet,input,settlement,start,close,openPortfolio,repo
   const at=steps.findIndex(([key])=>key===phase);
   const when=finished ? onTestnet ? live.states.at(-1)?.receipt?.at : run?.steps.at(-1)?.at : undefined;
   const signatures=shown.length;
+  const practice=!!settlement?.rehearsal;
   const testnetReady=!!settlement && separate.length===0 && signatures>0;
   const action=onTestnet ?
     live.blocked ? {label:t("Kiểm tra trạng thái","Check status"),run:live.recheckEarlier} :
@@ -197,14 +199,14 @@ export function Checkout({wallet,input,settlement,start,close,openPortfolio,repo
         <label><input type="radio" name="network" checked={!onTestnet} onChange={()=>setNetwork("demo")} disabled={live.busy}/>
           <span><b>{t("Ví demo","Demo wallet")}</b><small>{t("Không gửi lên mạng","Nothing is sent")}</small></span></label>
         <label><input type="radio" name="network" checked={onTestnet} onChange={()=>setNetwork("testnet")} disabled={!testnetReady}/>
-          <span><b>Stellar Testnet</b><small>{testnetReady ? t("Ký bằng ví của bạn","Sign with your wallet") : settlement ?
+          <span><b>{practice ? t("Diễn tập Testnet","Testnet rehearsal") : "Stellar Testnet"}</b><small>{testnetReady ? practice ? t("Không gửi lên mạng","Nothing is sent") : t("Ký bằng ví của bạn","Sign with your wallet") : settlement ?
             t("Chưa hỗ trợ sơ đồ này","Diagram not supported") : t("Sắp có","Coming soon")}</small></span></label>
       </fieldset>}
       {message && <p className="pay-alert" role="alert">{message}</p>}
-      {onTestnet && live.earlier && !started && <HashLine hash={live.earlier.hash}/>}
+      {onTestnet && live.earlier && !started && <HashLine hash={live.earlier.hash} practice={practice}/>}
       {onTestnet && !live.address && people.length>0 && <Addresses people={people} live={live}
         create={settlement?.createRecipients && (()=>void live.createRecipients(people.map(n=>n.id)))}/>}
-      {shown.map(g=><Group key={g.id} group={g} many={signatures>1} state={onTestnet ? live.states[g.id-1] : undefined}>{g.steps.map(id=>row(id,g))}</Group>)}
+      {shown.map(g=><Group key={g.id} group={g} many={signatures>1} practice={practice} state={onTestnet ? live.states[g.id-1] : undefined}>{g.steps.map(id=>row(id,g))}</Group>)}
       {separate.length>0 && <section className="pay-group"><header><h3>{t("Chỉ có trong ví demo","Demo wallet only")}</h3></header>
         <ul>{separate.map(id=>row(id))}</ul></section>}
       {kept>0n && signing.kept.length>0 && <p className="pay-kept"><ControlIcon name="reserve"/><span>{t("Giữ lại trong ví","Kept in your wallet")}</span>
@@ -212,7 +214,7 @@ export function Checkout({wallet,input,settlement,start,close,openPortfolio,repo
           drawing.nodes[id].asset===asset ? sum+(drawing.nodes[id].input??0n) : sum,0n),asset)).join(" + ")}</b></p>}
       {!onTestnet && before.length>0 && phase!=="sign" && !problem && <Balances rows={before}/>}
       {onTestnet && live.prepared && <p className="pay-kept"><span>{t("Phí mạng tối đa","Maximum network fee")}</span><b>{live.prepared.feeXlm} XLM</b></p>}
-      <p className="pay-note">{onTestnet ? t("Tiền thử nghiệm trên Stellar Testnet, không có giá trị thật.","Test funds on Stellar Testnet have no real value.") :
+      <p className="pay-note">{onTestnet ? practice ? t("Diễn tập. Không có gì được ký hay gửi lên mạng.","Rehearsal. Nothing is signed or sent.") : t("Tiền thử nghiệm trên Stellar Testnet, không có giá trị thật.","Test funds on Stellar Testnet have no real value.") :
         phase==="receipt" ? t("Biên nhận ví demo nên không có mã giao dịch trên mạng.","This is a demo receipt, so there is no network transaction hash.") :
           t("Ví demo ghi lần lượt từng bước trên trình duyệt này. Số dư chưa tính lãi và phí mạng.",
             "The demo wallet records one step at a time in this browser. Balances exclude interest and network fees.")}</p>

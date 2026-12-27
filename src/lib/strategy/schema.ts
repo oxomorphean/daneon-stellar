@@ -19,7 +19,7 @@ export function amount(value: string, zero = false): string {
   catch { throw new PlanError("Use positive amounts with up to seven decimals and a dot for the decimal point."); }
 }
 
-const symbol = /^[A-Z][A-Z0-9]{0,11}$/;
+const symbol = /^y?[A-Z][A-Z0-9]{0,11}$/;
 const label = /^[\p{L}][\p{L}\p{M}0-9]*(?:[ '\u2019.-][\p{L}\p{M}0-9]+){0,3}$/u;
 const field = z.string().max(28);
 export const stepSchema = z.strictObject({

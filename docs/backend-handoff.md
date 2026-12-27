@@ -1,12 +1,66 @@
 # Bàn giao backend: sơ đồ → giao dịch Stellar Testnet
 
-Frontend đã có đủ màn hình. Việc còn lại là viết **một object** theo interface `TestnetSettlement` rồi gán vào `testnetSettlement` trong [testnet.ts](../src/lib/settlement/testnet.ts). Khi biến đó còn là `undefined`, lựa chọn Testnet hiện "Sắp có" và mọi thứ chạy bằng ví demo.
+Frontend đã có đủ màn hình. Việc còn lại là viết **một object** theo interface `TestnetSettlement` rồi gán vào `testnetSettlement` trong [testnet.ts](../src/lib/settlement/testnet.ts). Khi biến đó còn là `undefined`, ví thật chỉ kết nối để xem, còn mọi lệnh ghi vào ví demo.
 
-Câu demo mục tiêu:
+Mục tiêu đầu tiên: mở `/trade/XLM`, mua XLM bằng 100 USDC thử nghiệm, ký bằng Varial và nhận **một hash thật mở được trên explorer**.
 
-> Có 1000 USDC, trả An 300 USDC, trả Bình 250 USDC, đổi 25% sang XLM và giữ phần còn lại.
+## Xem trước mọi trạng thái ký
 
-Kết quả cần đạt: **một giao dịch, một chữ ký**, có hash mở được trên explorer.
+```sh
+npm run build
+DANEON_SETTLEMENT=rehearsal DANEON_MARKETS=auto npm run start:deepseek
+```
+
+Bấm **Kết nối ví**, mở một lệnh rồi chọn tình huống ở cuối hộp thoại: thành công, từ chối ký, giá đổi, thiếu số dư, chưa mở token, Stellar từ chối, hết hạn, mất kết quả. Bản diễn tập [rehearsal.ts](../src/lib/settlement/rehearsal.ts) không dựng, ký hay gửi gì. Nó cũng là mẫu ngắn nhất cho đúng interface cần viết. Không dùng nó làm bằng chứng giao dịch.
+
+## Ví và ký trên trang giao dịch: frontend đã có
+
+| Phần | File |
+| --- | --- |
+| Đọc địa chỉ và mạng từ Varial, không ký | [extension.ts](../src/lib/wallet/extension.ts) |
+| Trạng thái ví chung, chọn ví để ký | [Account.tsx](../src/components/wallet/Account.tsx) |
+| Nút và menu ví | [AccountMenu.tsx](../src/components/wallet/AccountMenu.tsx) |
+| Hộp ký của Giao dịch và Sinh lãi | [Review.tsx](../src/components/trade/Review.tsx) |
+
+Gán `testnetSettlement` xong và đặt `DANEON_TESTNET_WRITES=on` thì hộp ký tự dùng ví thật khi Varial ở Testnet. Không phải sửa giao diện.
+
+- Mỗi lệnh là một kế hoạch một bước. Đổi token là nhóm `payments`, gửi Blend là nhóm `blend`.
+- `PrepareRequest.minimums` là số nhận ít nhất người dùng đã thấy. Dùng nó làm `destMin`. Nếu không đạt thì ném `changed`. Giao diện cũng tự chặn khi `Prepared.minimums` thấp hơn.
+- Token ngoài XLM và USDC có thể nằm trong `plan`. Tra issuer Testnet riêng, chưa có thì ném `unavailable`.
+- `balances` (tùy chọn) trả số dư tiêu được theo mã token. Không có thì ô nhập không hiện số dư.
+- `TransactionReceipt.received` (tùy chọn) là số thực nhận. Không có thì biên nhận ghi "Nhận ít nhất".
+- Đóng hộp thoại khi ví đang mở sẽ hủy `signal`. Sau đó không được gửi gì nữa.
+- Lệnh chờ vẫn ghi vào ví demo cho tới khi viết `OfferService`.
+
+## Các trang giao dịch: đã xong gì, còn nối gì
+
+Mọi trang dưới đây chạy bằng dữ liệu Mainnet công khai và ví demo. Không trang nào gửi giao dịch.
+
+| Trang | File | Dữ liệu |
+| --- | --- | --- |
+| Khung, menu, chat dùng chung | [Shell.tsx](../src/components/Shell.tsx), [Chat.tsx](../src/components/canvas/Chat.tsx), [Workspace.tsx](../src/components/Workspace.tsx) | địa chỉ trang quyết định màn hình |
+| `/market` | [Market.tsx](../src/components/trade/Market.tsx) | `board` |
+| `/trade/<token>` | [TradePage.tsx](../src/components/trade/TradePage.tsx), [Ticket.tsx](../src/components/trade/Ticket.tsx), [Review.tsx](../src/components/trade/Review.tsx) | `candles`, `book`, `trades`, `quote`, `facts` |
+| `/earn` | [EarnPage.tsx](../src/components/trade/EarnPage.tsx) | `earn`, `series` |
+| `/portfolio` | [PortfolioPage.tsx](../src/components/trade/PortfolioPage.tsx) | ví demo, `board`, `/api/wallet` |
+
+`POST /api/trade` nhận một trong các `kind` ở trên. Hình dạng câu hỏi và câu trả lời nằm trong [types.ts](../src/lib/trade/types.ts), phần đọc nguồn trong [server.ts](../src/lib/trade/server.ts). Đổi nguồn dữ liệu thì giữ nguyên hai schema đó, giao diện không phải sửa gì.
+
+### Việc cần làm, theo thứ tự
+
+1. **Nguồn dữ liệu riêng.** Máy chủ Horizon công khai chỉ cho khoảng 100 lượt đọc lịch sử giá trong 5 phút, tính theo địa chỉ IP. Bảng giá cần 37 lượt cho lần đọc đầu. Một người dùng thì đủ. Nhiều người xem nhiều token cùng lúc sẽ hết lượt: giá vẫn chạy, còn nến và mức đổi hiện "—". Đặt `DANEON_HORIZON_URL` trỏ tới nhà cung cấp riêng, hoặc lưu lịch sử vào cơ sở dữ liệu. Bộ nhớ đệm hiện nằm trong một tiến trình và mất khi khởi động lại.
+2. **Ký lệnh đổi.** Dựng `pathPaymentStrictSend` với `destMin` lấy từ `minimums`, mở trustline nếu thiếu, và tuân theo "Quy tắc an toàn bắt buộc" bên dưới. Phải lấy báo giá mới nếu báo giá cũ hơn 90 giây.
+3. **Lệnh chờ.** Viết một object theo `OfferService` trong [orders.ts](../src/lib/trade/orders.ts) thay cho `demoOffers`: `place` là `manageSellOffer` hoặc `manageBuyOffer`, `cancel` là cùng lệnh với số lượng 0, `list` trả bản chụp từ `/accounts/{id}/offers`. `list` phải trả cùng một mảng khi chưa có gì đổi, vì React so sánh theo tham chiếu.
+4. **Lệnh dừng (cắt lỗ, chốt lời).** Stellar không có sẵn. AI hiện chỉ tính trước lãi, lỗ và nói rõ là chưa đặt được. Muốn làm thật cần một dịch vụ canh giá.
+5. **Gửi Blend.** Một lần gọi `submit` của pool Blend cho XLM hoặc USDC. EURC chưa có trong bộ dựng kế hoạch nên nút đang khóa.
+
+### Quy ước dữ liệu
+
+- `price` là điểm giữa của giá mua và giá bán cho lệnh 20 USDC. Chênh trên 8% thì dùng giao dịch cuối.
+- `day`, `week`, `volume` là `null` khi chưa đọc được. Đừng trả 0, vì 0 nghĩa là không có giao dịch.
+- `book`: lượng luôn tính bằng token đang xem. Horizon trả bên mua bằng tài sản kia, `levels()` đã đổi.
+- `earn`: lãi suất đã tính bằng %/năm, chưa gồm thưởng BLND.
+- Thêm token: thêm một dòng vào [tokens.ts](../src/lib/trade/tokens.ts). AI, bảng giá và ô chọn tự nhận. Phải kiểm tra issuer với trang chính thức. VELO và BLND không khai báo tên miền trên tài khoản phát hành, nên cần tự đối chiếu thêm trước khi cho giao dịch tiền thật.
 
 ## Đã có sẵn, không cần làm lại
 
@@ -25,7 +79,7 @@ Kết quả cần đạt: **một giao dịch, một chữ ký**, có hash mở 
 
 `buildPayments`, `verifyReceipt` và `pending.ts` hiện chỉ dành cho đúng hai người nhận DUSD ở `/testnet`. Hãy tham khảo cách làm và viết bản tổng quát trong `src/lib/settlement/`. Không sửa chúng, để trang đó và test cũ vẫn chạy.
 
-Trang chính `/` tự sáng lên theo kết quả Testnet: `Checkout` gửi `NetworkProgress` (bước đã ghi, bước đang chạy, hash) cho `Stage`. Backend không cần gọi gì thêm. Người dùng chọn Testnet trong **Kiểm tra từng bước**, còn nút **Giữ để ký** hiện dùng ví demo.
+Màn ký `/sign` tự sáng lên theo kết quả Testnet: `Checkout` gửi `NetworkProgress` (bước đã ghi, bước đang chạy, hash) cho `Stage`. Backend không cần gọi gì thêm. Ở `/sign`, người dùng chọn Testnet trong **Kiểm tra từng bước**, còn nút **Giữ để ký** ở đó dùng ví demo.
 
 ## Các hàm cần viết
 
@@ -53,7 +107,7 @@ Lỗi luôn ném bằng `SettlementError` với mã: `rejected`, `expired`, `cha
 - Nhóm `payments`: mọi lệnh nằm trong một giao dịch, theo đúng thứ tự `group.steps`.
 - Nhóm `blend`: giao dịch gọi hợp đồng chỉ được chứa một lệnh, nên luôn là chữ ký riêng.
 - Nhóm sau chỉ được chuẩn bị khi nhóm trước đã xác nhận. Biên nhận trước nằm trong `completed`.
-- Nếu một bước tiêu tiền vừa đổi (đổi sang XLM rồi trả Mai 30% số XLM), số tiền đó phải tính từ **mức nhận tối thiểu**, nếu không cả giao dịch có thể thất bại.
+- Nếu một bước tiêu tiền vừa đổi (đổi sang XLM rồi chuyển 30% số XLM sang ví khác), số tiền đó phải tính từ **mức nhận tối thiểu**, nếu không cả giao dịch có thể thất bại.
 
 ## Quy tắc an toàn bắt buộc
 
@@ -74,10 +128,10 @@ Lỗi luôn ném bằng `SettlementError` với mã: `rejected`, `expired`, `cha
 
 ## Thứ tự nên làm
 
-1. Chỉ `pay`, bằng Varial hoặc ví tạm, có hash thật. Đến đây đã demo được.
-2. Thêm `swap` vào cùng giao dịch. Đây là điểm nhấn của bài thi.
-3. `createRecipients`, để giám khảo thử không cần chuẩn bị địa chỉ.
-4. Blend. Có thể bỏ qua nếu thiếu thời gian.
+1. `swap` một bước bằng Varial, có hash thật. Đến đây đã demo được trên trang Giao dịch.
+2. Nhiều bước trong một giao dịch cho màn ký `/sign`. Đây là điểm nhấn của bài thi.
+3. Blend. Có thể bỏ qua nếu thiếu thời gian.
+4. `pay` và `createRecipients`, cho kế hoạch chuyển sang ví khác.
 
 Với bước 1, `prepare` ném `unavailable` nếu nhóm có lệnh chưa hỗ trợ.
 
@@ -119,11 +173,12 @@ Với bước 1, `prepare` ném `unavailable` nếu nhóm có lệnh chưa hỗ 
 
 `POST /api/canvas` nhận câu hỏi, vài lượt trò chuyện gần nhất và các khối đang có. DeepSeek trả từng dòng JSON; [compose.ts](../src/lib/canvas/compose.ts) kiểm tra từng khối rồi mới gửi về trình duyệt. Khối sai được sửa một lần, vẫn sai thì bỏ.
 
-- Có 8 loại khối: `loan`, `exit`, `compare`, `price`, `rates`, `plan`, `tool`, `wallet`. Thêm loại mới: khai báo ở [blocks.ts](../src/lib/canvas/blocks.ts), mô tả cho AI trong `compose.ts`, vẽ ở [blocks.tsx](../src/components/canvas/blocks.tsx).
+- Có 12 loại khối: `strategy`, `market`, `token`, `swap`, `loan`, `exit`, `compare`, `price`, `rates`, `plan`, `tool`, `wallet`. Thêm loại mới: khai báo ở [blocks.ts](../src/lib/canvas/blocks.ts), mô tả cho AI trong `compose.ts`, vẽ ở [blocks.tsx](../src/components/canvas/blocks.tsx).
+- `strategy` là khối chính: sơ đồ nhiều bước (`supply`, `borrow`, `buy`, `pool`, `keep`) và mọi bảng quanh nó. Toàn bộ phép tính ở [desk.ts](../src/lib/sim/desk.ts), vẽ ở [Strategy.tsx](../src/components/canvas/Strategy.tsx). `checkView` bắt AI sửa khi các bước chạy ngược hướng giá đã nói. Đây là mô phỏng: chỉ bước đổi sang XLM có nút đặt lệnh. Việc backend: ký `borrow` và `pool` trên Testnet, rồi gộp các bước.
 - `tool` là công cụ AI tự nghĩ ra. Công thức đi qua [expr.ts](../src/lib/canvas/expr.ts), chỉ có số học, không chạy mã. Không thay bằng `eval`.
 - AI không được cung cấp giá hay lãi suất. Trình duyệt điền số thật qua các tên trong `liveNames`.
 - Giới hạn 20 câu mỗi phút cho cả máy chủ. Trước khi mở công khai cần giới hạn theo từng người dùng, vì mỗi câu tốn tiền DeepSeek.
-- Việc nên làm tiếp: khối sổ lệnh, và lưu bảng để chia sẻ bằng đường dẫn.
+- Việc nên làm tiếp: lưu bảng để chia sẻ bằng đường dẫn.
 
 ## Khối ví (chỉ đọc)
 

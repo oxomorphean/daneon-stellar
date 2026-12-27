@@ -125,13 +125,13 @@ test("draws unequal topology, follows up in context and preserves the board on e
   await expect(selectView(page,"Interest")).toHaveCount(0);
   await checkGeometry(page);
   await screenshot(page,"strategy-swap");
-  await draw(page,"Change Mai to 40%");
+  await draw(page,"Change Vault to 40%");
   await expect(step(page,2)).toContainText("1,280 XLM");
   await expect(step(page,3)).toContainText("1,920 XLM");
   await draw(page,"Add pay An 100 from step 1");
   await expect(step(page,4)).toContainText("100 XLM");
   await expect(step(page,3)).toContainText("1,820 XLM");
-  await draw(page,"Bỏ nhánh Mai");
+  await draw(page,"Bỏ nhánh Vault");
   await expect(page.locator(".sg-card")).toHaveCount(4);
   await expect(step(page,2)).toContainText("3,100 XLM");
   await expect(step(page,3)).toContainText("An");
@@ -286,7 +286,7 @@ test("generates a comparison from a follow-up and recalculates branches when a r
   await expect(step(page,1)).toContainText("5% APR");
   await draw(page,examples[0].text);
   await draw(page,"Compare swap rates of 2, 3 and 4");
-  await expect(page.locator(".sg-comparison li").first()).toContainText("Mai · 480 XLM");
+  await expect(page.locator(".sg-comparison li").first()).toContainText("Vault · 480 XLM");
   await page.getByRole("button",{name:"Use 2 XLM per USDC"}).click();
   await expect(step(page,2)).toContainText("480 XLM");
   await expect(step(page,3)).toContainText("1,120 XLM");

@@ -3,7 +3,7 @@ import { Brand, LanguageSelect } from "../Brand";
 import { balance, deriveStrategyRunStatus } from "@/lib/demo/ledger";
 import { formatted, units } from "@/lib/payments/amount";
 import { signingGroups } from "@/lib/settlement/groups";
-import { explorerLink, testnetSettlement } from "@/lib/settlement/testnet";
+import { explorerLink } from "@/lib/settlement/testnet";
 import { money, type FlowNode } from "@/lib/strategy/compiler";
 import { parseOffline } from "@/lib/strategy/offline";
 import { asksAboutExit } from "@/lib/exit/sentence";
@@ -21,6 +21,7 @@ import { HoldToSign } from "./HoldToSign";
 import { Sentence } from "./Sentence";
 import { createSunlight, toneFor, type Light, type Progress } from "./sunlight";
 import { useSpeech } from "./useSpeech";
+import { useAccount } from "../wallet/Account";
 
 const loans=[
   {vi:"Thế chấp 10000 XLM, vay 40% giữ USDC, giá rơi 30% thì sao?",en:"Put up 10000 XLM as collateral, borrow 40% and keep USDC. What if XLM falls 30%?",label:["Vay USDC, XLM rơi 30%","Borrow USDC, XLM falls 30%"]},
@@ -42,6 +43,7 @@ export function Stage({model,live:prices,openHome,openStudio,openRoom,openExit}:
   const {t,copy,title,problem,locale,current,drawing,wallet,busy,text,setText,setError,setAnswer,data,execution,input,send,restart,history,travel,
     turns,answer:notice,error:failure,progress:step,firstIssue,runDisabled,locked,refresh,update,start,cancel,demoInput,
     portfolio,setPortfolio,openPortfolio,checkout,setCheckout}=model;
+  const {settlement}=useAccount();
   const root=useRef<HTMLDivElement>(null), stage=useRef<HTMLDivElement>(null), canvas=useRef<HTMLCanvasElement>(null);
   const engine=useRef<ReturnType<typeof createSunlight>|null>(null);
   const [box,setBox]=useState({width:0,height:0,sceneWidth:0,sceneHeight:0,x:0,y:0});
@@ -202,7 +204,7 @@ export function Stage({model,live:prices,openHome,openStudio,openRoom,openExit}:
     </Brand>
     {portfolio && <DemoPortfolio wallet={wallet} close={()=>setPortfolio(undefined)} disabled={busy}
       initial={portfolio==="overview" ? undefined : portfolio}/>}
-    {checkout && <Checkout wallet={wallet} input={demoInput} settlement={testnetSettlement} close={()=>setCheckout(false)}
+    {checkout && <Checkout wallet={wallet} input={demoInput} settlement={settlement} close={()=>setCheckout(false)}
       start={()=>start("batch")} openPortfolio={openPortfolio} report={setNetwork}/>}
 
     <section className="stage-say">
@@ -216,7 +218,7 @@ export function Stage({model,live:prices,openHome,openStudio,openRoom,openExit}:
         <h1 tabIndex={-1}>{t("Tiền đã tới nơi.","The money has arrived.")}</h1>
         <p className="stage-receipt">{signed} {t("chữ ký",signed===1 ? "signature" : "signatures")}, {plan.steps.filter(s=>s.kind!=="reserve").length} {t("khoản đã chuyển","transfers settled")}
           {at && <>, <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString(locale==="vi" ? "vi-VN" : "en-GB",{dateStyle:"short",timeStyle:"short"})}</time></>}.{" "}
-          {live?.hash ? <a href={explorerLink(live.hash)} target="_blank" rel="noreferrer">{t("Xem trên Stellar Testnet","View on Stellar Testnet")}</a> :
+          {live?.hash && settlement?.rehearsal ? t("Đây là lượt diễn tập, chưa có gì gửi lên mạng.","This was a rehearsal. Nothing was sent to the network.") : live?.hash ? <a href={explorerLink(live.hash)} target="_blank" rel="noreferrer">{t("Xem trên Stellar Testnet","View on Stellar Testnet")}</a> :
             t("Đây là ví demo, chưa có gì gửi lên mạng.","This is a demo wallet. Nothing was sent to the network.")}</p>
       </> : <>
         <h1 className="visually-hidden">{t("Kế hoạch của bạn","Your plan")}</h1>

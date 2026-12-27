@@ -216,7 +216,7 @@ describe("Question-driven comparison tables",() => {
   it("re-evaluates child payouts for each rate and supports custom durations and counts",() => {
     const plan = parseOffline(examples[0].text);
     const spec = requestedComparison("Compare swap rates of 2, 3 and 4",plan)!;
-    expect(scenarioRows(compile(plan),spec)[0].lines).toEqual(["1,600 XLM received","Mai · 480 XLM","Keep liquid · 1,120 XLM"]);
+    expect(scenarioRows(compile(plan),spec)[0].lines).toEqual(["1,600 XLM received","Vault · 480 XLM","Keep liquid · 1,120 XLM"]);
     expect(requestedComparison("Compare 30, 90 and 365 days",initial)?.axis).toBe("term");
     expect(requestedComparison("Compare 3, 6 and 10 purchases",parseOffline(examples[2].text))?.axis).toBe("count");
     for (const invalid of ["Compare APR 2%","Compare rates of 1 and 1","Compare 0 and 5 days","Compare 1% and 2% days",

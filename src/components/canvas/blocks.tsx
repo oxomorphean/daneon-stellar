@@ -16,10 +16,20 @@ import { useStrategyLanguage } from "../strategy/copy";
 import { DiagramFrame, toneOf } from "../strategy/Diagram";
 import { StepIcon } from "../strategy/StepIcon";
 import { useMarket, useRead } from "../strategy/useMarket";
+import { BookPanel } from "../trade/Book";
+import { Candles } from "../trade/Candles";
+import { Reserves } from "../trade/EarnPage";
+import { Lines } from "../trade/Lines";
+import { MarketTable, order } from "../trade/Market";
+import { Change, Pills, px, Waiting } from "../trade/parts";
+import { Ticket } from "../trade/Ticket";
+import { frameNames } from "../trade/TradePage";
+import { useFeed } from "../trade/useFeed";
+import type { Token } from "@/lib/trade/tokens";
 import { Curve, Knob, show, tick, withUnit, type Point } from "./parts";
 import type { Market } from "./useCanvas";
 
-type Props<T extends Parameters<typeof toolEnv>[0]["type"]|"loan"|"exit"|"compare"|"price"|"rates"|"plan">={block:BlockOf<T>;market:Market;change:(patch:object,key?:string)=>boolean;refresh:()=>void};
+type Props<T extends Parameters<typeof toolEnv>[0]["type"]|"loan"|"exit"|"compare"|"price"|"rates"|"plan"|"market"|"token"|"swap">={block:BlockOf<T>;market:Market;change:(patch:object,key?:string)=>boolean;refresh:()=>void};
 const share=(n:number)=>(Math.abs(n)<1 ? n.toFixed(3).replace(/0$/,"") : n.toFixed(2))+"%";
 
 function Missing({market,refresh,error}:{market:Market;refresh:()=>void;error?:string}) {
@@ -100,28 +110,54 @@ export function CompareBlock({block,market,change,refresh}:Props<"compare">) {
   </div>;
 }
 
+const dayPills=[30,60,90,180] as const;
 export function PriceBlock({block,market,change,refresh}:Props<"price">) {
-  const {t,locale}=useLanguage();
-  const reading=useRead<HistoryData>(market.asked ? {kind:"history",assets:[],days:block.days} : null,market.version);
-  const points=useMemo(()=>reading.data?.prices.filter((_,i,all)=>i%Math.ceil(all.length/240)===0 || i===all.length-1).map(([at,p]):Point=>[at,Number(p)]),[reading.data]);
+  const {t,locale}=useLanguage(), {assets,days}=block, hourly=assets.length===1 && assets[0]==="XLM" && days!==180;
+  const reading=useRead<HistoryData>(market.asked && hourly ? {kind:"history",assets:[],days} : null,market.version);
+  const feed=useFeed<"series">(market.asked && !hourly ? {kind:"series",assets,days} as never : null);
+  const line=feed.data?.lines[0]?.rows;
+  const points=useMemo(()=>hourly ? reading.data?.prices.filter((_,i,all)=>i%Math.ceil(all.length/240)===0 || i===all.length-1).map(([at,p]):Point=>[at,Number(p)]) : line,[reading.data,hourly,line]);
   const date=(n:number)=>new Date(n).toLocaleDateString(locale==="vi" ? "vi-VN" : "en-GB",{day:"numeric",month:"numeric"});
-  const move=points && points.length>1 ? (points.at(-1)![1]/points[0][1]-1)*100 : undefined;
+  const move=points && points.length>1 ? (points.at(-1)![1]/points[0][1]-1)*100 : undefined, last=hourly && market.real ? market.now.xlm_price : points?.at(-1)?.[1];
+  const pills=<Pills label={t("Khoảng thời gian","Period")} value={days} options={dayPills.map(d=>[d,d+t(" ngày","d")] as const)} pick={d=>change({days:d})}/>;
+  if (assets.length>1) return <div><div className="price-head">{pills}</div>{feed.data ? <Lines series={feed.data}/> : market.asked ? <Waiting error={feed.error} retry={feed.retry} rows={5}/> : <Missing market={market} refresh={refresh}/>}</div>;
   return <div>
-    <div className="price-head"><p className="big">{market.real ? price(market.now.xlm_price) : points ? price(points.at(-1)![1]) : "—"} <small>USDC</small></p>
-      {move!==undefined && <p data-bad={move<0}>{percent(move)}</p>}
-      <div className="pills" role="group" aria-label={t("Khoảng thời gian","Period")}>{([30,60,90] as const).map(d=><button type="button" key={d} aria-pressed={d===block.days} onClick={()=>change({days:d})}>{d}{t(" ngày","d")}</button>)}</div></div>
-    {points && points.length>1 ? <Curve points={points} label={t("Giá XLM","XLM price")} x={date} y={price}/> : <Missing market={market} refresh={refresh} error={reading.error}/>}
+    <div className="price-head"><p className="big">{px(last)} <small>USDC</small></p>{move!==undefined && <Change value={move}/>}{pills}</div>
+    {points && points.length>1 ? <Curve points={points} label={t("Giá ","Price of ")+assets[0]} x={date} y={px}/> : <Missing market={market} refresh={hourly ? refresh : market.asked ? feed.retry : refresh} error={hourly ? reading.error : feed.error}/>}
   </div>;
 }
 
 export function RatesBlock({market,refresh}:Props<"rates">) {
-  const {t}=useLanguage(), {now}=market;
-  if (!market.real) return <Missing market={market} refresh={refresh} error={market.error}/>;
-  const rate=(n:number)=>n.toFixed(2)+"%";
-  return <table className="rates"><thead><tr><th scope="col"><span className="visually-hidden">{t("Tài sản","Asset")}</span></th><th scope="col">{t("Gửi","Supply")}</th><th scope="col">{t("Vay","Borrow")}</th></tr></thead>
-    <tbody><tr><th scope="row">USDC</th><td>{rate(now.usdc_supply_apr)}</td><td>{rate(now.usdc_borrow_apr)}</td></tr><tr><th scope="row">XLM</th><td>{rate(now.xlm_supply_apr)}</td><td>{rate(now.xlm_borrow_apr)}</td></tr></tbody></table>;
+  const feed=useFeed<"earn">(market.asked ? {kind:"earn"} : null,60_000);
+  if (!feed.data) return <Missing market={market} refresh={market.asked ? feed.retry : refresh} error={feed.error}/>;
+  return <Reserves earn={feed.data}/>;
 }
 
+type Opens={open:(token:Token)=>void};
+export function MarketBlock({block,market,change,refresh,open}:Props<"market">&Opens) {
+  const feed=useFeed<"board">(market.asked ? {kind:"board"} : null,60_000), {assets,sort,down,count}=block;
+  if (!feed.data) return <Missing market={market} refresh={market.asked ? feed.retry : refresh} error={feed.error}/>;
+  const rows=order(feed.data.rows.filter(r=>!assets.length || assets.includes(r.code)),sort,down).slice(0,assets.length || count);
+  return <MarketTable board={feed.data} rows={rows} sort={sort} down={down} pick={key=>change({sort:key,down:key===sort ? !down : true})} open={open}/>;
+}
+export function TokenBlock({block,market,change,refresh}:Props<"token">) {
+  const {t}=useLanguage(), {asset,quote,frame,view}=block;
+  const board=useFeed<"board">(market.asked ? {kind:"board"} : null,60_000), feed=useFeed<"candles">(market.asked && view==="chart" ? {kind:"candles",asset,quote,frame} as never : null,60_000), book=useFeed<"book">(market.asked && view==="book" ? {kind:"book",asset,quote} as never : null,20_000);
+  const row=board.data?.rows.find(r=>r.code===asset), spot=row?.price??(quote==="USDC" ? feed.data?.rows.at(-1)?.[4] : undefined);
+  if (!market.asked) return <Missing market={market} refresh={refresh}/>;
+  return <div><div className="price-head"><p className="big">{px(spot)} <small>USDC</small></p><Change value={row?.day}/><Pills label={t("Xem","View")} value={view} options={[["chart",t("Nến","Candles")],["book",t("Sổ lệnh","Book")]]} pick={v=>change({view:v})}/></div>
+    {view==="chart" ? <><Pills label={t("Khung giờ","Interval")} value={frame} options={frameNames} pick={f=>change({frame:f})}/>{feed.data ? <Candles key={asset+quote+frame} rows={feed.data.rows} frame={frame} quote={quote}/> : <Waiting error={feed.error} retry={feed.retry} rows={6}/>}</> :
+      book.data ? <BookPanel book={book.data} quote={quote} asset={asset}/> : <Waiting error={book.error} retry={book.retry} rows={8}/>}</div>;
+}
+export function SwapBlock({block,market,change,refresh,portfolio}:Props<"swap">&{portfolio:()=>void}) {
+  // Typing passes through states like "" or "0." that a stored block must not hold.
+  const [typed,setTyped]=useState<string>(), {asset,side,pay}=block, plain=String(Number(block.amount.toFixed(7)));
+  if (!market.asked) return <Missing market={market} refresh={refresh}/>;
+  return <Ticket asset={asset} order={{side,pay,amount:typed??plain}} portfolio={portfolio} change={patch=>{
+    if (patch.amount!==undefined) { setTyped(patch.amount);const n=Number(patch.amount);if (n>0) change({...patch,amount:n},"amount");else if (patch.side) change({side:patch.side}); }
+    else change(patch);
+  }}/>;
+}
 export const planOf=({capital,asset,steps}:BlockOf<"plan">):Plan=>checkPlan({capital,asset,steps,widgets:[]});
 const liveMode:MarketMode={days:30,hold:7,impact:0,complete:false,history:false};
 export function PlanBlock({block,market,change,sign}:Props<"plan">&{sign:(plan:Plan)=>void}) {

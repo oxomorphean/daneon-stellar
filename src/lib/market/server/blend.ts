@@ -143,3 +143,29 @@ async function readPositions(address:string,signal:AbortSignal) {
   return reserves.length || partial ? {reserves,partial} : null;
 }
 export const getPositions=(address:string)=>positionCache(address,signal=>sourced("Blend Fixed v2.1",()=>readPositions(address,signal)));
+
+const EURC="GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2";
+const reserveCache=cached<Awaited<ReturnType<typeof readReserves>>>(30_000,21_000,1);
+/** Every reserve of the Fixed pool with its size in whole tokens. The pool itself is verified by decodePool. */
+async function readReserves(signal:AbortSignal) {
+  const euro=new Asset("EURC",EURC).contractId(Networks.PUBLIC);
+  const extra=["ResConfig","ResData"].map(k=>key(xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(k),Address.fromString(euro).toScVal()])));
+  const [head,raw]=await Promise.all([health(signal),rpc("getLedgerEntries",{keys:[...expected,...extra]},signal)]);
+  const all=z.object({latestLedger:ledger,entries:z.array(z.object({key:z.string(),xdr:z.string().max(24_000)}).loose()).length(8)}).parse(raw);
+  const pool=decodePool({...all,entries:all.entries.filter(e=>!extra.includes(e.key))},head);
+  function value(at:string) {
+    const entry=xdr.LedgerEntryData.fromXdr(all.entries.find(e=>e.key===at)!.xdr,"base64");
+    requireData(entry.type==="contractData" && Address.fromScAddress(entry.value.contract).toString()===POOL && key(entry.value.key)===at,"Mismatched contract data.");
+    return entry.value.val;
+  }
+  const native=(at:string)=>scValToNative(value(at)) as unknown, instance=value(expected[0]);
+  requireData(instance.type==="scvContractInstance","Mismatched contract data.");
+  const take=z.object({bstop_rate:fixed.max(1e7)}).parse(new Map(instance.value.storage?.map(i=>[scValToNative(i.key),scValToNative(i.val)])).get("Config")).bstop_rate;
+  requireData(z.array(z.string()).parse(native(expected[1]))[config.parse(native(extra[0])).index]===euro,"Blend reserve and asset index disagree.");
+  const rows=([["USDC",expected[2],expected[3]],["XLM",expected[4],expected[5]],["EURC",...extra]] as [("USDC"|"XLM"|"EURC"),string,string][]).map(([asset,c,d])=>{
+    const state=data.parse(native(d)), now=rates(native(c),native(d),take), whole=(n:bigint,r:bigint)=>Number(n*r/1_000_000_000_000n)/1e7;
+    return {asset,supply:Number(now.supply),borrow:Number(now.borrow),used:Math.min(1,now.utilization),supplied:whole(state.b_supply,state.b_rate),borrowed:whole(state.d_supply,state.d_rate),collateral:factors.parse(native(c)).c_factor/1e7};
+  });
+  return {at:head.at,ledger:pool.ledger,rows};
+}
+export const getReserves=()=>reserveCache("reserves",signal=>sourced("Blend Fixed v2.1",()=>readReserves(signal)));

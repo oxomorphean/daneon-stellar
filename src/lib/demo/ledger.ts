@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fresh, known, other, positive, type Live } from "../market/types";
+import { isToken } from "../trade/tokens";
 import { decimal, MAX_AMOUNT, SCALE, units } from "../payments/amount";
 import { compile, tranches, type Drawing, type FlowNode, type QuotedValue } from "../strategy/compiler";
 import { checkPlan, MAX_STEPS, planSchema, type Plan } from "../strategy/schema";
@@ -45,7 +46,14 @@ const runSchema = z.strictObject({
 export type StrategyRunRecord = z.infer<typeof runSchema>;
 export type Inventory = Map<string,bigint>;
 export type DemoBook = { runs:StrategyRunRecord[]; inventory:Inventory };
-export type DemoInput = { plan:Plan; market:boolean; drawing:Drawing; live?:Live; revisionOf?:string };
+/** One Stellar route quote for a single swap between any two listed tokens. */
+export type Fill = { from:string; to:string; amount:string; received:string; at:number };
+export type DemoInput = { plan:Plan; market:boolean; drawing:Drawing; live?:Live; fill?:Fill; revisionOf?:string };
+/** A ticket order as a plan, priced by the exact amounts of its quote. */
+export function fillInput(plan:Plan,fill:Fill):DemoInput {
+  const amount=units(fill.amount), received=units(fill.received), rate=decimal(received*SCALE/amount);
+  return {plan,market:true,fill,drawing:compile({...plan,steps:plan.steps.map(s=>({...s,rate}))},new Map([[1,{amount,received,source:fill.from,target:fill.to}]]))};
+}
 
 export function createStrategyRunId(prefix = "run"):string {
   return prefix + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
@@ -126,6 +134,11 @@ function feedFor(input:DemoInput,node:FlowNode):DemoReceipt["feed"] {
     if (expected!==rate) throw new DemoError("missing",node.id);
     return {name:"Blend",at:live.pool.at,rate};
   }
+  const {fill}=input;
+  if (draft.kind==="swap" && fill) {
+    if (fill.from!==node.source || fill.to!==node.asset || units(fill.amount)!==node.input) throw new DemoError("missing",node.id);
+    return {name:"Stellar",at:fill.at,rate,received:fill.received};
+  }
   if (draft.kind==="swap" || draft.kind==="dca") {
     const quote=live?.quotes.find(q=>q.id===node.id);
     if (!quote || !node.input || quote.from!==node.source ||
@@ -142,11 +155,12 @@ function checkFeed(node:FlowNode, draft:Plan["steps"][number], market:boolean, a
   const required=market && !draft.rate && (draft.kind==="swap" || draft.kind==="dca" ||
     (draft.target==="Blend" && (draft.kind==="lend" || draft.kind==="borrow")));
   if (!feed && !required) return;
-  if (!required || !feed || !known(node.source) || feed.rate!==node.step!.rate)
+  const exchange=draft.kind==="swap" && isToken(node.source) && isToken(node.asset);
+  if (!required || !feed || !(exchange || known(node.source)) || feed.rate!==node.step!.rate)
     throw new DemoError("missing",node.id);
   if (!fresh(feed.at,at)) throw new DemoError("stale",node.id);
   if (draft.kind==="swap" || draft.kind==="dca") {
-    if (feed.name!=="Stellar" || !feed.received || other(node.source)!==node.asset ||
+    if (feed.name!=="Stellar" || !feed.received || !(exchange || known(node.source) && other(node.source)===node.asset) ||
       units(feed.received)*SCALE/quoteSize(node)!==units(feed.rate) ||
       (draft.kind==="swap" && units(feed.received)!==node.output)) throw new DemoError("missing",node.id);
   } else if (feed.name!=="Blend" || feed.received!==undefined) throw new DemoError("missing",node.id);

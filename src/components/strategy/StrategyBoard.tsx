@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Brand, LanguageSelect } from "../Brand";
 import { RightAiChatPane } from "./RightAiChatPane";
 import { Diagram } from "./Diagram";
@@ -10,7 +9,7 @@ import { ProposalContext, SnapshotLine, WindowControls, WindowNote } from "./Mar
 import { Widgets } from "./Widgets";
 import { Checkout } from "./Checkout";
 import { GeneratedPanels } from "./GeneratedPanels";
-import { testnetSettlement } from "@/lib/settlement/testnet";
+import { useAccount } from "../wallet/Account";
 import { DemoControls } from "./DemoControls";
 import { DemoPortfolio, WalletButton } from "./DemoPortfolio";
 
@@ -20,6 +19,7 @@ import type { OpenExit } from "../exit/Exit";
 
 /** The workbench: every step, assumption, comparison and replay. */
 export function StrategyBoard({model,openStage,openExit}:{model:StrategyModel;openStage:()=>void;openExit:OpenExit}) {
+  const {settlement}=useAccount();
   const {t,copy,engine,providers,turns,progress,history,current,text,setText,busy,selected,details,focusMode,error,answer,input,
     portfolio,setPortfolio,checkout,setCheckout,wallet,locked,data,drawing,originalPrompt,preview,index,hint,travel,update,choose,showDetails,
     setDetails,setFocusMode,pickWindow,refresh,marketProps,focusChat,suggest,cancel,submit,select,close,editor,firstIssue,demoInput,title,
@@ -51,11 +51,10 @@ export function StrategyBoard({model,openStage,openExit}:{model:StrategyModel;op
     <div className="sg-board" data-focus={focusMode}>
       {portfolio && <DemoPortfolio wallet={wallet} close={()=>setPortfolio(undefined)} disabled={busy}
         initial={portfolio==="overview" ? undefined : portfolio}/>}
-      {checkout && <Checkout wallet={wallet} input={demoInput} settlement={testnetSettlement} close={()=>setCheckout(false)}
+      {checkout && <Checkout wallet={wallet} input={demoInput} settlement={settlement} close={()=>setCheckout(false)}
         start={()=>start("batch")} openPortfolio={openPortfolio}/>}
       <div id="planning-note" className="sg-popover" popover="auto">
         <p>{t("Sơ đồ chỉ mô phỏng. DaNeon không giao dịch hay chuyển tiền.","This diagram is a simulation. DaNeon cannot trade or transfer funds here.")}</p>
-        <Link href="/payments" prefetch={false}>{t("Thử chia tiền trên Stellar","Stellar payout demo")}</Link>
       </div>
       <RightAiChatPane selected={selected} engine={engine} providers={providers} input={input} turns={turns} text={text} submit={submit}
         running={wallet.busy} primary={chatPrimary} demoActive={!preview && !!(wallet.run || simulated || wallet.issue)}

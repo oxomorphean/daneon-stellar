@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/canvas/route";
 import { assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent } from "@/lib/canvas/blocks";
 import { compose, objects } from "@/lib/canvas/compose";
+import { suggestions } from "@/components/canvas/Chat";
+import { scenes, script } from "@/components/canvas/scenes";
 import { parse } from "@/lib/canvas/expr";
 import { composeLocally } from "@/lib/canvas/local";
 
@@ -97,8 +99,8 @@ describe("Composing with DeepSeek",()=>{
     expect(out.filter(e=>e.type==="put")).toHaveLength(1);
     expect(sent(1).messages.at(-1)!.content).toContain("ltv");
     expect(fetcher).toHaveBeenCalledTimes(2);
-    const twice=await run(ask,lines({say:"Here."},{put:{...loan,ltv:400}}),lines({put:{...loan,ltv:400}}));
-    expect(twice.out.map(e=>e.type)).toEqual(["say","start","start","done"]);
+    // A sentence that promises a block must not stand alone when the block never came.
+    await expect(run(ask,lines({say:"Here."},{put:{...loan,ltv:400}}),lines({put:{...loan,ltv:400}}))).rejects.toThrow(/could not build/);
     await expect(run(ask,"no idea","still no idea")).rejects.toThrow(/could not build/);
   });
   it("edits and removes only what is on the canvas",async()=>{
@@ -131,5 +133,16 @@ describe("Composing with DeepSeek",()=>{
       vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response("",{status:402})));
       expect(await (await post(ask)).text()).toContain("insufficient credit");
     });
+  });
+});
+
+describe("The opening",()=>{
+  it("suggests only what works without a model",()=>{
+    for (const pair of suggestions("canvas","XLM",false)) pair.forEach((words,i)=>expect(composeLocally(words,i===0),words).toBeDefined());
+  });
+  it("keeps every example valid from its first figure to its last",()=>{
+    for (const say of [(vi:string)=>vi,(_:string,en:string)=>en]) for (const scene of scenes(say))
+      for (const frame of script(scene)) for (const patch of [frame.patch,frame.edited??{}]) for (const [id,value] of Object.entries(patch))
+        expect(()=>checkBlock({...scene.blocks.find(b=>b.id===id),...value}),scene.name+id).not.toThrow();
   });
 });

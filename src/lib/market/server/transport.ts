@@ -1,17 +1,24 @@
 import { readJSON } from "../../intent/http";
 import { MarketError, requireData } from "../types";
 
-export const HORIZON = "https://horizon.stellar.org";
+/** The public server allows about 100 price history reads in five minutes. A provider of your own lifts that. */
+export const HORIZON = process.env.DANEON_HORIZON_URL?.replace(/\/$/,"") || "https://horizon.stellar.org";
+const BUSY="The public Stellar server has reached its limit. Prices return within five minutes.";
+// Each kind of read has its own allowance. Asking again while refused prolongs it, so that kind waits half a minute.
+const quiet=new Map<string,number>();
 export const RPC = "https://mainnet.sorobanrpc.com";
 export const LENDWISE = "https://lendwise.fi/api/graphql";
 
 export async function request(url:string, body:unknown|undefined, signal:AbortSignal, maxBytes=640_000) {
   const timeout = AbortSignal.any([signal,AbortSignal.timeout(19_000)]);
+  const kind=url.startsWith(HORIZON+"/") ? url.slice(HORIZON.length+1).split(/[/?]/)[0] : undefined;
+  requireData(!kind || Date.now()>=(quiet.get(kind)??0),BUSY);
   const response = await fetch(url,{
     method:body===undefined ? "GET" : "POST", redirect:"error", cache:"no-store",
     headers:body===undefined ? {Accept:"application/json"} : {"Content-Type":"application/json"},
     body:body===undefined ? undefined : JSON.stringify(body), signal:timeout,
   });
+  if (kind && response.status===429) { quiet.set(kind,Date.now()+30_000);throw new MarketError(BUSY); }
   requireData(response.ok,"A market source is temporarily unavailable. Retry in a moment.");
   const data = await readJSON(response,maxBytes);
   requireData(data!==undefined,"The market response exceeded its limit.");

@@ -9,6 +9,12 @@
 .canvas-live:enabled:hover { border-color: var(--flame); }
 
 .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.board[data-opening=true] { min-height: 760px; align-content: start; }
+.opening { display: grid; gap: 6px; padding: 2px 0 14px; }
+.opening-ask { min-height: 1.2em; font-size: clamp(22px, 2.1vw, 31px); font-weight: 700; letter-spacing: -.04em; line-height: 1.2; }
+.opening-ask i { display: inline-block; width: .09em; height: .86em; margin-left: .08em; border-radius: 9px; background: var(--flow); vertical-align: -.08em; animation: asking .7s infinite alternate; }
+.opening > div { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); } .opening > div > span { flex: none; } .canvas .opening .pills { min-width: 0; margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .opening .pills button { flex: none; }
+.opening > div > button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); } .opening > div > button:hover { background: var(--soft); color: var(--ink); }
 .block { container: block / inline-size; position: relative; min-width: 0; padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 22px; background: var(--white); animation: build .5s cubic-bezier(.2,.85,.25,1) both; }
 .block[data-wide=true] { grid-column: 1 / -1; }
 .block[data-focus=true] { border-color: var(--flame); box-shadow: 0 0 0 1px var(--flame); }
@@ -138,7 +144,7 @@
 @media (max-width: 1100px) { .board { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 819px) {
   .canvas { display: block; } .canvas-main { padding: 0 14px 20px; } .canvas .brandbar { height: 58px; gap: 10px; } .canvas .brand-network { display: none; } .canvas-live time { display: none; }
-  .board { gap: 12px; } .block { padding: 14px 14px 16px; border-radius: 20px; }
+  .opening { gap: 8px; padding: 4px 0 12px; } .opening-ask { min-height: 2.4em; } .opening > div { gap: 2px; } .opening .pills button { padding: 0 10px; } .board { gap: 12px; } .block { padding: 14px 14px 16px; border-radius: 20px; }
   .chat { top: auto; bottom: 0; z-index: 3; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -10px 30px rgb(120 60 0 / .09); }
   .chat > header { position: absolute; right: 12px; bottom: 16px; left: 12px; width: max-content; height: 38px; padding: 0 0 0 10px; pointer-events: none; } .chat > header :is(b, i) { display: none; } .chat > header button { pointer-events: auto; width: 38px; height: 38px; }
   .chat-thread { max-height: 26svh; padding: 12px 16px 8px; gap: 10px; font-size: 14px; } .chat-turn:not([data-last=true]), .chat-turn[data-last=true] ul { display: none; }
