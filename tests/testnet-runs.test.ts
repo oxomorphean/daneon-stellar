@@ -93,8 +93,9 @@ it("keeps strategies with other tokens off Testnet", () => {
 it("sizes a loan at Blend's own price", async () => {
   const call = vi.spyOn(blend, "submitCall"),
     stop = new Error("built");
-  // The simulation needs the network, so stop right after the request is built.
+  // What follows needs the network, so stop right after the request is built.
   const { testnet } = await import("@/lib/stellar/network");
+  vi.spyOn(testnet, "getLedgerEntries").mockRejectedValue(stop);
   vi.spyOn(testnet, "simulateTransaction").mockRejectedValue(stop);
   await expect(buildRun(view(), loop, [], false, signal)).rejects.toBeDefined();
   expect(call).toHaveBeenCalledTimes(1);
