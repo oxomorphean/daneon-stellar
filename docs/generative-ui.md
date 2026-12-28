@@ -24,6 +24,20 @@ The model never writes HTML, code, prices or transactions. It returns typed bloc
 
 The schemas are in [blocks.ts](../src/lib/canvas/blocks.ts).
 
+## How fresh the figures are
+
+The figures on a block are never frozen at the moment it was drawn.
+
+| Figure | Renewed |
+| --- | --- |
+| XLM price, and the profit, liquidation price and health factor worked out from it | About every 5 seconds, pushed by [/api/price](../src/app/api/price/route.ts) |
+| Exit, comparison and swap quotes, and the prices in the token table | Every 10 seconds |
+| Order book | Every 5 seconds |
+| Blend rates | Every 45 seconds |
+| Candles, 24-hour change and volume | Up to 20 minutes late, because the public Horizon server limits these reads |
+
+One server reads for everyone, so more visitors do not mean more reads of the same price. An exit is asked again in full only when the market moved, or after 45 seconds. A price that stops coming stays on screen with its age next to it. A page in the background stops asking, and asks at once when it is back.
+
 ## What the checks stop
 
 - **Invented figures.** A sentence that states a number the person did not type is dropped. Prices and rates come from [named live readings](../src/lib/canvas/blocks.ts), never from the model.

@@ -12,7 +12,7 @@ import { Orders } from "./Orders";
 import { Positions } from "./Positions";
 import { Change, Mark, px, Waiting } from "./parts";
 import { useBook, useOrders } from "./useBook";
-import { useFeed } from "./useFeed";
+import { FAST, useFeed } from "./useFeed";
 import { brief, useAccount } from "../wallet/Account";
 
 export function PortfolioPage({
@@ -28,7 +28,7 @@ export function PortfolioPage({
     { copy } = useStrategyLanguage(),
     book = useBook(),
     { orders, real } = useOrders(),
-    board = useFeed<"board">({ kind: "board" }, 60_000);
+    board = useFeed<"board">({ kind: "board" }, FAST);
   const [address, setAddress] = useState(""),
     [bad, setBad] = useState(false),
     [alias, setAlias] = useState<string>(),

@@ -16,6 +16,8 @@ const apart = (v: { asset: string; quote: string }) => v.asset !== v.quote;
 
 export const tradeInput = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("board") }),
+  /** The board without its history: prices alone, cheap enough to read all the time. */
+  z.strictObject({ kind: z.literal("spots") }),
   z
     .strictObject({ kind: z.literal("candles"), asset: base, quote, frame: z.enum(frames) })
     .refine(apart),
@@ -83,6 +85,12 @@ const board = z.strictObject({
       }),
     )
     .max(listed.length),
+});
+
+/** Tokens without a fair price right now are left out. */
+const spots = z.strictObject({
+  at,
+  rows: z.array(z.strictObject({ code: base, price: rate })).max(listed.length),
 });
 
 export type Board = z.infer<typeof board>;
@@ -173,11 +181,24 @@ const pace = z.strictObject({
   trend: z.number().nullable(),
 });
 
-export const answers = { board, candles, book, quote: quoted, series, earn, exit, rest, pace };
+export const answers = {
+  board,
+  spots,
+  candles,
+  book,
+  quote: quoted,
+  series,
+  earn,
+  exit,
+  rest,
+  pace,
+};
+
 export type Answer<K extends Kind> = z.infer<(typeof answers)[K]>;
 
 const ages: Record<Kind, number> = {
   board: 1_800_000,
+  spots: 60_000,
   candles: 300_000,
   book: 90_000,
   quote: 60_000,

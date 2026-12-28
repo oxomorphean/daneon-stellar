@@ -36,6 +36,7 @@ import { isToken, type Token } from "@/lib/trade/tokens";
 import { factor, percent, price, usd } from "../sim/format";
 import { ControlIcon } from "../strategy/ControlIcon";
 import { Mark, px } from "../trade/parts";
+import { Stale } from "../trade/Stale";
 import { Fold, Knob, show, tick } from "./parts";
 import { Moved, RunBar, RunLog, toRun } from "./RunPanel";
 import { useDesk } from "./useDesk";
@@ -433,6 +434,7 @@ export function StrategyBlock({
   demo,
   sample,
   openPortfolio,
+  refresh,
 }: {
   /** Still an example, not the person’s own block. */
   sample?: boolean;
@@ -445,13 +447,14 @@ export function StrategyBlock({
   before?: Block;
   market: Market;
   change: (patch: object, key?: string) => boolean;
+  refresh: () => void;
   pick: (step?: Step) => void;
   step?: string;
   add: (value: Draft) => void;
 }) {
   const { t } = useLanguage(),
     name = useNames(),
-    { terms, priced, loading, testnet } = useDesk(market, block),
+    { terms, priced, loading, testnet, since } = useDesk(market, block),
     [math, setMath] = useState(false),
     [chosen, choose] = useState<string>();
   const { amount, asset, legs } = block,
@@ -612,6 +615,7 @@ export function StrategyBlock({
   const largest = Math.max(...parts.map((p) => Math.abs(p.value)), 1e-9);
   return (
     <div className="strat" data-bad={now.liquidated || over}>
+      <Stale at={since} retry={refresh} />
       {panel("numbers") && (
         <dl className="strat-kpi">
           <div data-lead="true">

@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language";
 import type { BlockOf } from "@/lib/canvas/blocks";
+import { outs } from "@/lib/exit/sell";
 import { lossOf, survey } from "@/lib/exit/survey";
 import { breaking, build, run } from "@/lib/sim/desk";
 import { factor, percent, price, usd } from "../sim/format";
 import { ControlIcon } from "../strategy/ControlIcon";
+import { FAST, useFeed } from "../trade/useFeed";
 import { KeptBars } from "./Kept";
 import { Knob } from "./parts";
 import { cut, type Opening, type Scene } from "./scenes";
@@ -192,7 +194,7 @@ function Story({
               {...props}
             />
           ) : (
-            <Exit {...props} />
+            <Exit {...props} market={market} />
           )}
         </div>
       </div>
@@ -202,10 +204,23 @@ function Story({
 
 type Made = { visible: Set<string>; result: boolean };
 
-function Exit({ visible, result }: Made) {
+const USDY = {
+  kind: "exit" as const,
+  asset: "USDY" as const,
+  unit: "USDC" as const,
+  sizes: survey.sizes.map(String),
+};
+
+function Exit({ visible, result, market }: Made & { market: Market }) {
   const { t } = useLanguage(),
     off = (id: string) => ({ "data-piece": id, "data-off": !visible.has(id) });
-  const day = new Date(survey.at).toLocaleDateString("en-GB", { timeZone: "UTC" });
+  // Quotes of this moment. The dated survey stands in until they arrive, and says so.
+  const { data } = useFeed<"exit">(market.asked ? USDY : null, FAST),
+    live = useMemo(
+      () => (data?.rows.length === survey.sizes.length ? outs(data) : undefined),
+      [data],
+    ),
+    day = new Date(survey.at).toLocaleDateString("en-GB", { timeZone: "UTC" });
   return (
     <div className="show-exit">
       <div {...off("bars")}>
@@ -213,17 +228,27 @@ function Exit({ visible, result }: Made) {
         <KeptBars
           limit={1}
           at={10_000}
-          bars={survey.sizes.map((size) => {
-            const cost = lossOf("USDY", size);
+          bars={survey.sizes.map((size, i) => {
+            const cost = live ? live[i].cost : lossOf("USDY", size);
             return {
               key: size,
               size: size.toLocaleString("en-US"),
               cost,
-              text: "\u2212" + cost.toFixed(1) + "%",
+              text:
+                cost === undefined
+                  ? t("Không ai mua", "No buyers")
+                  : "\u2212" + cost.toFixed(1) + "%",
             };
           })}
         />
-        <small>{t("USDY tính theo USDC, Mainnet ", "USDY in USDC, Mainnet ") + day}</small>
+        <small data-testid="show-source">
+          {live
+            ? t(
+                "Giá USDY trên Stellar lúc này, tính theo USDC",
+                "Live USDY quotes on Stellar, in USDC",
+              )
+            : t("USDY tính theo USDC, Mainnet ", "USDY in USDC, Mainnet ") + day}
+        </small>
       </div>
       <div className="show-side">
         <div {...off("hold")}>
@@ -273,9 +298,8 @@ function Desk({
   visible,
   result,
 }: Made & { block: BlockOf<"strategy">; market: Market; shock: number }) {
-  // A picture must not spend the reads a visitor will need, so prices of other tokens stay samples here.
   const { t } = useLanguage(),
-    { terms, priced } = useDesk({ ...market, asked: false }, block),
+    { terms, priced } = useDesk(market, block),
     { amount, asset, legs } = block,
     nodes = useMemo(() => build({ amount, asset, legs }, terms), [amount, asset, legs, terms]),
     now = run(block, nodes, terms, shock),

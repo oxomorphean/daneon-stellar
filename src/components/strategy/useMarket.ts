@@ -12,7 +12,7 @@ import { PlanError, type Plan } from "@/lib/strategy/schema";
 import { compile, type QuotedValue } from "@/lib/strategy/compiler";
 import { pinDemoPlan, type StrategyRunRecord } from "@/lib/demo/ledger";
 
-type Result<T> = { key: string; data?: T; error?: string };
+type Result<T> = { key: string; data?: T; got?: number; error?: string };
 type Read = MarketRequest | { kind: "branches"; plan: Plan; booked: Array<[number, QuotedValue]> };
 
 function message(e: unknown) {
@@ -49,7 +49,8 @@ async function fetchData(query: MarketRequest, signal: AbortSignal) {
   }
 }
 
-export function useRead<T>(query: Read | null, version: number) {
+/** With `every`, it is read again quietly: the old answer stays until a new one is in. */
+export function useRead<T>(query: Read | null, version: number, every = 0) {
   const key = query
     ? JSON.stringify([version, query], (_, value) =>
         typeof value === "bigint" ? String(value) : value,
@@ -61,8 +62,11 @@ export function useRead<T>(query: Read | null, version: number) {
     const [, payload] = JSON.parse(key) as [number, Read];
     const controller = new AbortController();
     // Sliders move through many amounts. Wait for the last one before asking for an exact quote.
-    const timer = setTimeout(
-      () => {
+    let timer: ReturnType<typeof setTimeout>,
+      once = false;
+    const load = () => {
+        if (once && document.hidden) return again();
+        once = true;
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(68_000)]);
         const response =
           payload.kind === "branches"
@@ -79,21 +83,31 @@ export function useRead<T>(query: Read | null, version: number) {
             : fetchData(payload, signal);
         response
           .then((data) => {
-            if (!controller.signal.aborted) setResult({ key, data: data as T });
+            if (!controller.signal.aborted) setResult({ key, data: data as T, got: Date.now() });
           })
           .catch((e) => {
-            if (!controller.signal.aborted) setResult({ key, error: message(e) });
-          });
+            if (!controller.signal.aborted)
+              setResult((old) => (old?.key === key && old.data ? old : { key, error: message(e) }));
+          })
+          .finally(again);
       },
-      ["live", "branches"].includes(payload.kind) ? 280 : 60,
-    );
+      again = () => {
+        if (every && !controller.signal.aborted) timer = setTimeout(load, every);
+      };
+    timer = setTimeout(load, ["live", "branches"].includes(payload.kind) ? 280 : 60);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key]);
+  }, [key, every]);
   const active = key && result?.key === key ? result : undefined;
-  return { data: active?.data, error: active?.error, loading: Boolean(key && !active) };
+  return {
+    data: active?.data,
+    /** When it arrived, on the clock of this page. */
+    got: active?.got,
+    error: active?.error,
+    loading: Boolean(key && !active),
+  };
 }
 
 export function useMarket(plan: Plan, asked: boolean, refresh: number, run?: StrategyRunRecord) {

@@ -8,6 +8,7 @@ import {
   MAX_ASK,
   MAX_BLOCKS,
   readings,
+  repriced,
   sampleReadings,
   type Block,
   type CanvasEvent,
@@ -26,6 +27,7 @@ import {
 import { streamType } from "@/lib/canvas/deepseek";
 import { bringsOther, sameSale } from "@/lib/exit/sell";
 import { useRead } from "../strategy/useMarket";
+import { usePulse } from "./usePulse";
 
 /** `before` is what a strategy looked like until the last rewrite, so both can be drawn. */
 export type Item = { block: Block; assumed: boolean; touched: number; before?: Block };
@@ -119,13 +121,22 @@ export function useCanvas({
     aim(id);
     setStep(at);
   }
-  const reading = useRead<Live>(asked ? PROBE : null, version);
-  const [seen, setSeen] = useState<Live>();
-  if (reading.data && reading.data !== seen) setSeen(reading.data);
-  const measured = useMemo(() => seen && readings(seen), [seen]);
+  // Blend's rates come with this one. The price itself then moves with every ledger.
+  const reading = useRead<Live>(asked ? PROBE : null, version, 45_000),
+    pulse = usePulse(asked);
+  const [seen, setSeen] = useState<{ live: Live; got: number }>();
+  if (reading.data && reading.data !== seen?.live)
+    setSeen({ live: reading.data, got: reading.got! });
+  // The first reading may come from a cache that is some seconds old, so a running pulse wins over it.
+  const first = useMemo(() => seen && readings(seen.live), [seen]),
+    beat = pulse && seen && pulse.at > seen.got - 25_000 ? pulse : undefined,
+    spot = beat?.price,
+    measured = useMemo(() => first && (spot ? repriced(first, spot) : first), [first, spot]);
   const market = {
     now: measured ?? sampleReadings,
     real: !!measured,
+    /** When the XLM price was last heard. */
+    at: beat?.at ?? seen?.got,
     asked,
     version,
     loading: reading.loading,

@@ -11,6 +11,7 @@
 | An exit signed against a copied market | [exit sign](../tests/exit-sign.test.ts) | [canvas](../e2e/canvas.spec.ts), and for real in [trial](../e2e/trial.spec.ts) |
 | Loans and ways out, selling a token | [sim](../tests/sim.test.ts), [sell](../tests/sell.test.ts) | [canvas](../e2e/canvas.spec.ts) |
 | Prices, order book, tickets, limit orders | [trade](../tests/trade.test.ts), [sources](../tests/market-sources.test.ts) | [trade](../e2e/trade.spec.ts) |
+| Prices that renew themselves, and old ones marked as old | [live price](../tests/live-price.test.ts) | [live](../e2e/live.spec.ts), with a market whose prices the test moves or takes away |
 | Payment plans and the demo wallet | [strategy](../tests/strategy.test.ts), [demo](../tests/demo.test.ts), [forecast](../tests/forecast.test.ts) | [plan](../e2e/plan.spec.ts) |
 | Wallet reading and risks | [wallet](../tests/wallet.test.ts) | [canvas](../e2e/canvas.spec.ts) |
 | Connecting, signing, lost results | [connect](../tests/wallet-connect.test.ts), [settlement](../tests/settlement.test.ts), [Testnet](../tests/testnet-settlement.test.ts), [runs](../tests/testnet-runs.test.ts), [session](../tests/testnet-session.test.ts) | [wallet](../e2e/wallet.spec.ts), against a rehearsal service |

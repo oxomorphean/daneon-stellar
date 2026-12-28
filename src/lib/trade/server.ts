@@ -232,6 +232,18 @@ export function middle(buys: Asked, sells: Asked) {
   );
 }
 
+// Four reads price every token at once, for every visitor.
+const spotCache = cached<{ at: number; prices: Map<Token, number> }>(9_000, 20_000, 1);
+
+const spots = () =>
+  spotCache("spots", async (signal) => ({ prices: await readSpots(signal), at: Date.now() }));
+
+export const getSpots = () =>
+  sourced("Stellar", async () => {
+    const { at, prices } = await spots();
+    return answers.spots.parse({ at, rows: [...prices].map(([code, price]) => ({ code, price })) });
+  });
+
 async function readSpots(signal: AbortSignal) {
   const name = (t: Token) => (TOKENS[t].issuer ? t + ":" + TOKENS[t].issuer : "native"),
     half = Math.ceil(listed.length / 2),
@@ -264,7 +276,7 @@ async function readSpots(signal: AbortSignal) {
 }
 
 // The public server allows about 100 history reads in five minutes. This one takes 37, so it is read every 20 minutes.
-// Four reads price all tokens at once, so the price itself stays fresh.
+// The price itself does not come from here.
 const histories = cached<Mark[]>(20 * MINUTE, 30_000, 40),
   kept = new Map<Token, { at: number; marks: Mark[] }>();
 
@@ -297,7 +309,7 @@ const xlmCache = cached<Bar[]>(19 * MINUTE, 25_000, 1);
 const xlmHours = (from: number, to: number) =>
   xlmCache("xlm", (signal) => readBars("XLM", "USDC", HOUR, from, to, signal));
 
-const boards = cached<Board>(110_000, 45_000, 1);
+const boards = cached<Board>(9_000, 45_000, 1);
 let held: Board | undefined;
 
 /** When a refresh is refused, the last board is served with its own time for up to half an hour. */
@@ -311,17 +323,20 @@ export async function getBoard() {
 }
 
 const readBoard = () =>
-  boards("board", (signal) =>
+  boards("board", () =>
     sourced("Stellar", async () => {
       const now = Date.now(),
-        [spots, marks] = await Promise.all([
-          readSpots(signal).catch(() => new Map<Token, number>()),
+        [prices, marks] = await Promise.all([
+          spots().then(
+            (s) => s.prices,
+            () => new Map<Token, number>(),
+          ),
           batches(listed, 6, history),
         ]);
-      const rows = listed.map((code, i) => summarize(code, marks[i], now, spots.get(code)));
+      const rows = listed.map((code, i) => summarize(code, marks[i], now, prices.get(code)));
       // Without live quotes this would be old trades under a new time.
       requireData(
-        spots.size > listed.length / 2 ||
+        prices.size > listed.length / 2 ||
           (!held && rows.filter((r) => r.price).length > listed.length / 2),
         "The public Stellar server has reached its limit. Prices return within five minutes.",
       );
@@ -392,7 +407,7 @@ export function levels(raw: unknown) {
   };
 }
 
-const bookCache = cached<Book>(18_000, 20_000, 60);
+const bookCache = cached<Book>(4_000, 20_000, 60);
 
 export const getBook = (asset: Token, quote: Quote) =>
   bookCache(asset + quote, (signal) =>
@@ -467,7 +482,7 @@ async function route(from: Token, to: Token, amount: bigint, signal: AbortSignal
     : null;
 }
 
-const quoteCache = cached<Quoted>(12_000, 20_000, 120);
+const quoteCache = cached<Quoted>(8_000, 20_000, 120);
 
 export const getQuote = (from: Token, to: Token, amount: string) =>
   quoteCache([from, to, amount].join(), (signal) =>
@@ -497,9 +512,6 @@ export const getQuote = (from: Token, to: Token, amount: string) =>
     }),
   );
 
-/** Horizon is asked what brings exactly this much USDC, so one small sale suits a token of any price. */
-const SMALL = "10";
-
 const pays = z.object({
   _embedded: z.object({
     records: z
@@ -515,52 +527,91 @@ const pays = z.object({
   }),
 });
 
-const rateCache = cached<number | null>(20_000, 20_000, 40);
+/** The fewest tokens that bring exactly this much USDC. Null when nobody buys that many. */
+async function fewest(asset: Token, usdc: string, signal: AbortSignal) {
+  const { issuer } = TOKENS[asset];
+  const rows = pays.parse(
+    await get(
+      "/paths/strict-receive",
+      {
+        source_assets: issuer ? asset + ":" + issuer : "native",
+        ...side("destination", "USDC"),
+        destination_amount: usdc,
+      },
+      signal,
+    ),
+  )._embedded.records;
+  requireData(
+    rows.every(
+      (r) => (r.source_asset_issuer ?? null) === issuer && (r.source_asset_code ?? "XLM") === asset,
+    ),
+    "Unexpected path, asset issuer or source amount.",
+  );
+  return rows
+    .map((r) => units(r.source_amount, true))
+    .filter((n) => n > 0n)
+    .reduce<bigint | null>((a, b) => (a === null || b < a ? b : a), null);
+}
 
-/** USDC for one token when a little is sold. Null when no buyer is found. */
-const smallRate = (asset: Token) =>
-  rateCache(asset, async (signal) => {
-    const { issuer } = TOKENS[asset];
-    const rows = pays.parse(
-      await get(
-        "/paths/strict-receive",
-        {
-          source_assets: issuer ? asset + ":" + issuer : "native",
-          ...side("destination", "USDC"),
-          destination_amount: SMALL,
-        },
-        signal,
-      ),
-    )._embedded.records;
-    requireData(
-      rows.every(
-        (r) =>
-          (r.source_asset_issuer ?? null) === issuer && (r.source_asset_code ?? "XLM") === asset,
-      ),
-      "Unexpected path, asset issuer or source amount.",
-    );
-    const least = rows
-      .map((r) => units(r.source_amount, true))
-      .filter((n) => n > 0n)
-      .reduce<bigint | null>((a, b) => (a === null || b < a ? b : a), null);
-    const sold = least === null ? null : await route(asset, "USDC", least, signal);
-    return sold && Number(sold.got) / Number(least);
+/** Two small sales, asked for in USDC so they suit a token of any price. They tell whether its market has moved. */
+const PROBES = ["10", "1000"],
+  /** A move of one part in five thousand. Below it, every quote already given still holds. */
+  MOVED = 0.0002,
+  /** Even in a still market, every size is asked again after this long. */
+  KEPT = 45_000;
+
+type Sale = Awaited<ReturnType<typeof route>>;
+
+type Selling = {
+  marks: (bigint | null)[];
+  /** USDC for one token when a little is sold. Null when no buyer is found. */
+  rate: number | null;
+  at: number;
+  sales: (key: string, load: (signal: AbortSignal) => Promise<Sale>) => Promise<Sale>;
+};
+
+const selling = new Map<Token, Selling>(),
+  looks = cached<{ now: Selling; at: number }>(8_000, 20_000, 40);
+
+/** Whether two looks at one market agree closely enough. */
+export const still = (a: (bigint | null)[], b: (bigint | null)[]) =>
+  a.every((x, i) => {
+    const y = b[i];
+    return x === null || y === null ? x === y : Math.abs(Number(y) / Number(x) - 1) < MOVED;
   });
 
-const saleCache = cached<Awaited<ReturnType<typeof route>>>(20_000, 20_000, 160);
+/** The market for selling a token. A look costs two reads, and only a market that moved is quoted anew. */
+const look = (asset: Token) =>
+  looks(asset, async (signal) => {
+    const marks = await Promise.all(PROBES.map((usdc) => fewest(asset, usdc, signal))),
+      old = selling.get(asset),
+      at = Date.now();
+    if (old && at - old.at < KEPT && still(old.marks, marks)) return { now: old, at };
+    const [least] = marks,
+      sold = least === null ? null : await route(asset, "USDC", least, signal);
+    const now: Selling = {
+      marks,
+      rate: sold && Number(sold.got) / Number(least),
+      at,
+      sales: cached<Sale>(KEPT * 2, 20_000, 160),
+    };
+    selling.set(asset, now);
+    return { now, at };
+  });
 
 /** Every size is a quote of its own for the exact amount. Nothing between two sizes is estimated. */
 export const getExit = (asset: Token, unit: Unit, sizes: string[]) =>
   sourced("Stellar paths", async () => {
-    const rate = await smallRate(asset);
-    if (rate === null) return answers.exit.parse({ at: Date.now(), asset, rate, rows: [] });
+    const {
+      now: { rate, sales },
+      at,
+    } = await look(asset);
+    if (rate === null) return answers.exit.parse({ at, asset, rate, rows: [] });
     const wanted = sizes
       .map((size) => ({ size, sold: tokensFor(size, unit, rate) }))
       .filter((r) => r.sold > 0n);
     const rows = await batches(wanted, 6, async ({ size, sold }) => {
-      const best = await saleCache([asset, sold].join(), (signal) =>
-        route(asset, "USDC", sold, signal),
-      );
+      const best = await sales(String(sold), (signal) => route(asset, "USDC", sold, signal));
       return {
         size,
         sold: decimal(sold),
@@ -568,8 +619,11 @@ export const getExit = (asset: Token, unit: Unit, sizes: string[]) =>
         via: best?.via ?? [],
       };
     });
-    return answers.exit.parse({ at: Date.now(), asset, rate, rows });
+    return answers.exit.parse({ at, asset, rate, rows });
   });
+
+/** The later hops of a detour, through deep markets. */
+const hopCache = cached<Sale>(20_000, 20_000, 160);
 
 const dailyCache = cached<Bar[]>(3 * HOUR, 25_000, 60);
 
@@ -634,7 +688,7 @@ async function detour(asset: Token, amount: bigint, past: string, signal: AbortS
   });
   const all = await batches(first, 3, async ({ to, got }) => {
     if (to === "USDC") return { got, path: [asset, "USDC"] };
-    const next = await saleCache([to, got].join(), (s) => route(to, "USDC", got, s));
+    const next = await hopCache([to, got].join(), (s) => route(to, "USDC", got, s));
     return next && !next.via.includes(asset)
       ? { got: next.got, path: [asset, to, ...next.via, "USDC"] }
       : null;
@@ -713,6 +767,8 @@ export function answer(input: TradeRequest) {
   switch (input.kind) {
     case "board":
       return getBoard();
+    case "spots":
+      return getSpots();
     case "candles":
       return getCandles(input.asset, input.quote, input.frame);
     case "book":

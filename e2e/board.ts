@@ -26,8 +26,20 @@ export async function draw(page: Page, at: string, ...blocks: object[]) {
   await expect(page.locator(".board > .block")).toHaveCount(blocks.length);
 }
 
+/** The price stream, answered in the browser. The page calls back at once, so `now.price` can change during a test. */
+export const stream = (page: Page, now: { price?: number } = {}) =>
+  page.route("**/api/price", (route) =>
+    now.price
+      ? route.fulfill({
+          contentType: "text/event-stream",
+          body: 'retry: 200\n\ndata: {"price":' + now.price + ',"age":0}\n\n',
+        })
+      : route.abort(),
+  );
+
 /** Live reads start switched off on the test servers. One tap turns them on for every block. */
 export async function goLive(page: Page) {
+  await stream(page);
   await page.route("**/api/market", (route) =>
     route.fulfill({ status: 502, json: { message: "The market source did not respond." } }),
   );

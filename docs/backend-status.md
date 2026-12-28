@@ -68,7 +68,7 @@ node --import tsx scripts/testnet-proof.ts --confirm-testnet --seeded
 node --import tsx scripts/testnet-proof.ts --confirm-testnet --groups
 ```
 
-- Seed dùng Friendbot cho issuer và maker riêng. Khóa chỉ ở `.artifacts/testnet-seed/keys.json` (0600, gitignored). Không chia sẻ thư mục này. Giá demo mặc định 0,16 USDC/XLM, mỗi phía lệch 0,1%. Có thể đặt `DANEON_SEED_PRICE` từ 0,05 đến 2 trước lần đầu. Đây là tham số thử nghiệm. Hai lệnh có lượng hữu hạn. Chạy lại bỏ qua bước đã xác nhận và kiểm tra đường đổi hai chiều, không tự bổ sung thanh khoản.
+- Seed dùng Friendbot cho issuer và maker riêng. Khóa chỉ ở `.artifacts/testnet-seed/keys.json` (0600, gitignored). Không chia sẻ thư mục này. Giá lấy từ Mainnet lúc chạy, mỗi phía lệch 0,1%. Có thể đặt `DANEON_SEED_PRICE` từ 0,05 đến 2 trước lần đầu. Đây là tham số thử nghiệm. Hai lệnh có lượng hữu hạn. Chạy lại bỏ qua bước đã xác nhận và kiểm tra đường đổi hai chiều, không tự bổ sung thanh khoản.
 - Với seed còn hash, lần chạy sau chỉ tra hash của bước đó trước khi đi tiếp. Nếu Friendbot hoặc bước seed đã thất bại, cần kiểm tra lịch sử và trạng thái lưu trước khi tạo bộ demo mới. Script proof dùng khóa tạm trong bộ nhớ. Nếu có `.artifacts/proof-pending.json`, lần chạy sau chỉ kiểm tra hash cũ rồi dừng.
 - `createRecipients` tạo ví tạm, nạp XLM và mở trustline từng ví, không giữ khóa. Chỉ dùng cho người nhận thử. Quá trình cấp ví tách khỏi lệnh chi trả và có thể thành công một phần nếu Friendbot chậm.
 
@@ -127,7 +127,7 @@ node scripts/testnet-seed.mjs --confirm-testnet --blend
 node scripts/testnet-seed.mjs --confirm-testnet --blend --refill
 ```
 
-Khóa của maker ở `.artifacts/testnet-blend/keys.json` (0600, gitignored). Sàn này nhỏ, khoảng 100 USDC ở mỗi mức giá, nên bán trên 500 XLM sẽ trượt giá mạnh. Blend Testnet cũng chỉ còn vài trăm USDC để vay. Chạy `--refill` trước buổi demo: vay thêm cho đủ 400 USDC, kéo pool về giá và đặt lại lệnh hai phía. Nếu khoản vay đã chạm health 1,5, script thế chấp thêm XLM thử rồi mới vay, và chừa lại 1.000 XLM. Phần tính ở [loan.ts](../scripts/loan.ts). Đặt giá khác bằng `DANEON_SEED_PRICE`. Ví thử có thể tự nhận USDC này ở testnet.blend.capital.
+Khóa của maker ở `.artifacts/testnet-blend/keys.json` (0600, gitignored). Sàn này nhỏ, khoảng 100 USDC ở mỗi mức giá, nên bán trên 500 XLM sẽ trượt giá mạnh. Blend Testnet cũng chỉ còn vài trăm USDC để vay. Chạy `--refill` trước buổi demo: vay thêm cho đủ 400 USDC, kéo pool về giá và đặt lại lệnh hai phía. Nếu khoản vay đã chạm health 1,5, script thế chấp thêm XLM thử rồi mới vay, và chừa lại 1.000 XLM. Phần tính ở [loan.ts](../scripts/loan.ts). Script tự đọc giá XLM trên Mainnet ([price.ts](../scripts/price.ts)). Đặt giá khác bằng `DANEON_SEED_PRICE`. Ví thử có thể tự nhận USDC này ở testnet.blend.capital.
 
 Đường đổi lấy thị trường trực tiếp nếu có. Testnet có lệnh rác khiến đường vòng trả 65.962 XLM cho 50 USDC. Horizon chỉ liệt kê vài đường tốt nhất, nên đường trực tiếp có thể bị đẩy khỏi danh sách. Khi đó [direct.ts](../src/lib/settlement/direct.ts) tự tính từ sổ lệnh và pool.
 

@@ -8,7 +8,8 @@ import { promised } from "@/lib/trade/orders";
 import { addToDemo, useBook, useOrders } from "./useBook";
 import { Pills, px } from "./parts";
 import { Review, type Draft } from "./Review";
-import { useFeed } from "./useFeed";
+import { Stale } from "./Stale";
+import { FAST, useFeed } from "./useFeed";
 import { useAccount } from "../wallet/Account";
 
 export type Order = {
@@ -77,7 +78,7 @@ export function Ticket({
     : 0;
   const feed = useFeed<"quote">(
       !limit && size ? { kind: "quote", from, to, amount: decimal(size) } : null,
-      25_000,
+      FAST,
       350,
     ),
     quote = feed.data;
@@ -279,7 +280,8 @@ export function Ticket({
           </div>
         </dl>
       )}
-      {feed.error && !limit && (
+      {!limit && <Stale at={feed.since} retry={feed.retry} />}
+      {feed.error && !quote && !limit && (
         <p className="review-alert" role="alert">
           {localizedError(feed.error, locale)}{" "}
           <button type="button" className="link" onClick={feed.retry}>

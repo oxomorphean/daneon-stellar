@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Networks, TransactionBuilder } from "@stellar/stellar-sdk/base";
+import { stream } from "./board";
 import { fakeTestnet } from "./testnet";
 
 const real = process.env.LIVE_AI === "1" || process.env.LIVE_MARKETS === "1";
@@ -190,7 +191,10 @@ const openPortfolio = async (page: Page) => {
   await page.locator(".account-foot").getByRole("button", { name: "Danh mục" }).click();
 };
 
-const live = (page: Page) => page.locator(".canvas-live").click();
+const live = async (page: Page) => {
+  await stream(page);
+  await page.locator(".canvas-live").click();
+};
 
 const put = (value: object) => ({ type: "put", block: value }),
   words = (text: string) => ({ type: "say", text }),
@@ -773,8 +777,7 @@ test.describe("The AI canvas", () => {
       row = made.getByRole("region", { name: "Ký trên Testnet" }),
       answer = made.getByTestId("exit-answer");
     await expect(answer).toHaveText("Bán ngay 1,000, chờ bán 9,000");
-    // Quotes are read again after a minute. Signing begins ten seconds before that.
-    await page.clock.fastForward(50_000);
+    // Quotes are read again every ten seconds. Signing begins before that.
     await row.getByRole("button", { name: "Ký thật trên Testnet" }).click();
     await expect(row.locator(".progress")).toBeVisible();
     await row.evaluate((el) => {
@@ -789,7 +792,7 @@ test.describe("The AI canvas", () => {
       });
     });
     market.buyers = 2500;
-    market.ahead = 62_000;
+    market.ahead = 12_000;
     await page.clock.fastForward(12_000);
     await expect(answer).toHaveText("Bán ngay 2,500, chờ bán 7,500");
     // The old answer stands until the new one is known, and the copy under way is not thrown away.

@@ -41,7 +41,9 @@ function matches(asset: SymbolCode, type: string, code?: string, issuer?: string
     : type === "credit_alphanum4" && code === "USDC" && issuer === ISSUER;
 }
 
-export function bestQuote(input: QuoteInput, raw: unknown) {
+type Asked = Omit<QuoteInput, "id"> & { id?: number };
+
+export function bestQuote(input: Asked, raw: unknown) {
   const from = input.from,
     to = other(from),
     rows = paths.parse(raw)._embedded.records;
@@ -71,7 +73,8 @@ export function bestQuote(input: QuoteInput, raw: unknown) {
 
 const quoteCache = cached<ReturnType<typeof bestQuote>>(20_000, 20_000, 48);
 
-function quote(input: QuoteInput) {
+/** Asks Stellar now, without any cache. */
+export function readQuote(input: Asked, signal: AbortSignal) {
   const selling = input.from === "USDC";
   const params = new URLSearchParams({
     source_asset_type: selling ? "credit_alphanum4" : "native",
@@ -79,12 +82,13 @@ function quote(input: QuoteInput) {
     destination_assets: selling ? "native" : "USDC:" + ISSUER,
     ...(selling && { source_asset_code: "USDC", source_asset_issuer: ISSUER }),
   });
-  return quoteCache(input.from + ":" + input.amount, (signal) =>
-    sourced("Stellar paths", async () =>
-      bestQuote(input, await request(HORIZON + "/paths/strict-send?" + params, undefined, signal)),
-    ),
+  return sourced("Stellar paths", async () =>
+    bestQuote(input, await request(HORIZON + "/paths/strict-send?" + params, undefined, signal)),
   );
 }
+
+const quote = (input: QuoteInput) =>
+  quoteCache(input.from + ":" + input.amount, (signal) => readQuote(input, signal));
 
 export async function getLive(blend: boolean, requests: QuoteInput[]): Promise<Live> {
   const [pool, quotes] = await Promise.all([

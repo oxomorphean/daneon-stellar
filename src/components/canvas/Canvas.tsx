@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { useLanguage } from "@/lib/language";
 import { checkBlock } from "@/lib/canvas/blocks";
 import type { Token } from "@/lib/trade/tokens";
+import { SILENT } from "../Shell";
 import { ControlIcon } from "../strategy/ControlIcon";
+import { Stale } from "../trade/Stale";
 import {
   CompareBlock,
   LoanBlock,
@@ -22,6 +24,9 @@ import { Showcase } from "./Showcase";
 import { StrategyBlock } from "./Strategy";
 import { WalletBlock } from "./Wallet";
 import { named as nameIn, type CanvasModel, type Draft, type Item, type Step } from "./useCanvas";
+
+/** Blocks worked out from the XLM price alone. The others read prices of their own. */
+const onXlm = new Set(["loan", "tool", "price"]);
 
 /** A half-width block with no neighbour takes the whole row. */
 function arrange(items: Item[]) {
@@ -268,6 +273,9 @@ export function Canvas({
                     </div>
                   ) : null}
                 </header>
+                {market.real && onXlm.has(block.type) && (
+                  <Stale at={market.at} after={SILENT} retry={canvas.refresh} />
+                )}
                 {inside(item)}
               </article>
             );

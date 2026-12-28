@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { testnetRuns } from "@/lib/settlement/strategy";
 import { usesOf, type Desk, type DeskTerms } from "@/lib/sim/desk";
 import type { Token } from "@/lib/trade/tokens";
-import { useFeed } from "../trade/useFeed";
+import { FAST, useFeed } from "../trade/useFeed";
 import { useAccount } from "../wallet/Account";
 import type { Market } from "./useCanvas";
 
@@ -46,29 +46,40 @@ export function useChain(desk: Pick<Desk, "asset" | "legs">) {
 
 /** Prices and Blend rates for one strategy, and whether every one of them is live. */
 export function useDesk(
-  { now, real, asked }: Pick<Market, "now" | "real" | "asked">,
+  { now, real, asked, at }: Pick<Market, "now" | "real" | "asked" | "at">,
   desk: Pick<Desk, "asset" | "legs">,
 ): {
   terms: DeskTerms;
   priced: boolean;
   loading: boolean;
+  /** The oldest of the live prices in use. */
+  since?: number;
   /** Set when these are Testnet figures. */
   testnet?: "live" | "loading" | "failed";
 } {
   const chain = useTestnetTerms(!!useChain(desk).real),
     extra = usesOf(desk).filter((c) => c !== "XLM" && c !== "USDC"),
-    { data, loading } = useFeed<"board">(asked && extra.length ? { kind: "board" } : null, 60_000);
+    spots = useFeed<"spots">(asked && extra.length ? { kind: "spots" } : null, FAST),
+    fair = spots.data,
+    // A token nobody quotes fairly right now still has its last trades, which are slower to read.
+    quoted = fair?.rows.map((r) => r.code).join() ?? "",
+    thin = fair ? !extra.every((c) => quoted.split(",").includes(c)) : !!spots.error,
+    board = useFeed<"board">(asked && thin ? { kind: "board" } : null, FAST),
+    traded = board.data,
+    loading = spots.loading || (thin && board.loading);
   const terms = useMemo(
     () =>
-      data
+      fair || traded
         ? {
             ...now.desk,
             prices: Object.fromEntries(
-              data.rows.flatMap((r) => (r.price === null ? [] : [[r.code, r.price]])),
+              [...(traded?.rows ?? []), ...(fair?.rows ?? [])].flatMap((r) =>
+                r.price === null ? [] : [[r.code, r.price]],
+              ),
             ) as Partial<Record<Token, number>>,
           }
         : now.desk,
-    [now, data],
+    [now, fair, traded],
   );
   // Testnet prices decide the amounts to sign. Its lending rates are nobody's market, so what a strategy earns keeps the real ones.
   const signed = chain?.terms,
@@ -83,5 +94,11 @@ export function useDesk(
       priced: !!chain.terms,
       testnet: chain.terms ? "live" : chain.failed ? "failed" : "loading",
     };
-  return { terms, loading, priced: real && extra.every((c) => terms.prices?.[c] !== undefined) };
+  const priced = real && extra.every((c) => terms.prices?.[c] !== undefined);
+  return {
+    terms,
+    loading,
+    priced,
+    since: priced ? Math.min(at ?? Infinity, spots.since ?? Infinity) : undefined,
+  };
 }

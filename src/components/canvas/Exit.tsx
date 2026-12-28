@@ -17,7 +17,8 @@ import { useLanguage } from "@/lib/language";
 import type { Token } from "@/lib/trade/tokens";
 import { percent, usd } from "../sim/format";
 import { px, Waiting } from "../trade/parts";
-import { useFeed } from "../trade/useFeed";
+import { Stale } from "../trade/Stale";
+import { FAST, useFeed } from "../trade/useFeed";
 import { useAccount } from "../wallet/Account";
 import { Missing, share, type Props } from "./blocks";
 import { ExitSign } from "./ExitSign";
@@ -36,14 +37,17 @@ function useCloser(
   { asset, unit, limit }: Exit,
   { all, open }: { all: Out[]; open: boolean },
   rate: number | null | undefined,
+  /** When the quotes it refines arrived. */
+  after: number | undefined,
   wait: number,
 ) {
   // About ten dollars, the sale the price comes from.
   const gap = open || !rate ? [] : between(all, limit, unit === "token" ? 10 / rate : 10),
-    { data, error } = useFeed<"exit">(
+    { data, error, at } = useFeed<"exit">(
       gap.length ? { kind: "exit", asset, unit, sizes: gap } : null,
-      60_000,
+      0,
       wait,
+      after,
     );
   const more = useMemo(
     () => (data ? [...all, ...outs(data)].sort((a, b) => a.size - b.size) : all),
@@ -51,7 +55,8 @@ function useCloser(
   );
   return {
     all: more,
-    open: open || (gap.length > 0 && !data && !error),
+    // Quotes from two moments are never mixed into one answer.
+    open: open || (gap.length > 0 && !error && (!data || at! < after!)),
     lost: gap.length > 0 && !!error,
   };
 }
@@ -61,15 +66,15 @@ function useExit(block: Exit, market: Market) {
   const { asset, amount, unit, limit } = block,
     whole = useFeed<"exit">(
       market.asked ? { kind: "exit", asset, unit, sizes: parts(amount) } : null,
-      60_000,
+      FAST,
       300,
     ),
     first = useMemo(() => (whole.data ? outs(whole.data) : []), [whole.data]),
     rate = whole.data?.rate;
   // The edge is asked for in smaller and smaller steps, so the largest size is a real quote and does not depend on how much is held.
-  const one = useCloser(block, { all: first, open: false }, rate, 300),
-    two = useCloser(block, one, one.lost ? null : rate, 0),
-    three = useCloser(block, two, one.lost || two.lost ? null : rate, 0);
+  const one = useCloser(block, { all: first, open: false }, rate, whole.at, 300),
+    two = useCloser(block, one, one.lost ? null : rate, whole.at, 0),
+    three = useCloser(block, two, one.lost || two.lost ? null : rate, whole.at, 0);
   // Until the edge is found there is no answer, so no figure jumps. Newer quotes for the same question take over once theirs is found.
   const key = [asset, unit, amount, limit].join(),
     [last, settle] = useState<{ key: string; first: Out[]; all: Out[]; rate?: number | null }>(),
@@ -225,13 +230,24 @@ export function ExitBlock({
     plan = full && !fits && !searching ? split(full, lead) : undefined;
   const paced = block.show.some((p) => p === "schedule" || p === "options"),
     pace = useFeed<"pace">(market.asked && paced ? { kind: "pace", asset } : null, 30_000);
-  const rest = useFeed<"rest">(
-    market.asked && plan
-      ? { kind: "rest", asset: asset as Exclude<Token, "USDC">, amount: plan.left, past: plan.past }
-      : null,
-    60_000,
-    300,
-  );
+  const newest = useFeed<"rest">(
+      market.asked && plan
+        ? {
+            kind: "rest",
+            asset: asset as Exclude<Token, "USDC">,
+            amount: plan.left,
+            past: plan.past,
+          }
+        : null,
+      30_000,
+      300,
+    ),
+    [kept, keep] = useState<{ key: string; data: NonNullable<typeof newest.data> }>(),
+    question = [key, limit].join();
+  // When the market moves, what is left changes a little and is asked for anew. The last answer stands until then.
+  if (newest.data && newest.data !== kept?.data) keep({ key: question, data: newest.data });
+  const before = plan && kept?.key === question ? kept.data : undefined,
+    rest = { ...newest, data: newest.data ?? before, loading: newest.loading && !before };
   // The sliders stay while new quotes load, and so does the height above them, so nothing moves under the finger.
   const above = useRef(null as HTMLDivElement | null),
     [tall, setTall] = useState(0),
@@ -654,6 +670,7 @@ export function ExitBlock({
     curve = all.flatMap((o): Point[] => (o.got === undefined ? [] : [[o.size, o.got]]));
   return frame(
     <>
+      <Stale at={whole.since} retry={whole.retry} />
       <div className="exit-answer" role="status" data-bad={urgent && !fits}>
         <p data-testid="exit-answer">{answer}</p>
         {under && (

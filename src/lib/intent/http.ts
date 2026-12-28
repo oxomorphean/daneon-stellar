@@ -2,7 +2,8 @@ export function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export function rejectRequest(request: Request) {
+/** Only pages of this app may ask. */
+export function rejectOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const source = request.headers.get("sec-fetch-site");
   const url = new URL(request.url);
@@ -10,6 +11,11 @@ export function rejectRequest(request: Request) {
   if ((source && source !== "same-origin") || (origin !== null && origin !== expected)) {
     return json({ message: "Send this request from DaNeon." }, 403);
   }
+}
+
+export function rejectRequest(request: Request) {
+  const denied = rejectOrigin(request);
+  if (denied) return denied;
   if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
     return json({ message: "Expected JSON." }, 415);
   }

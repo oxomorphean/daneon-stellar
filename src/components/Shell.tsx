@@ -4,9 +4,12 @@ import { LanguageSelect, Wordmark } from "./Brand";
 import { Chat } from "./canvas/Chat";
 import type { Opening } from "./canvas/scenes";
 import type { CanvasModel } from "./canvas/useCanvas";
-import { price } from "./sim/format";
 import { ControlIcon } from "./strategy/ControlIcon";
+import { ago, useAge } from "./trade/Stale";
 import { AccountMenu } from "./wallet/AccountMenu";
+
+/** Four ledgers without a price, and it is no longer called live. */
+export const SILENT = 20_000;
 
 /** The one screen. What the AI builds is on the left and the chat stays on the right. Before anything is asked, the left shows a sentence becoming an interface. */
 export function Shell({
@@ -22,8 +25,9 @@ export function Shell({
   openPortfolio: () => void;
   children: ReactNode;
 }) {
-  const { t, locale } = useLanguage(),
-    { market, busy } = canvas;
+  const { t } = useLanguage(),
+    { market, busy } = canvas,
+    age = useAge(market.at, SILENT);
   return (
     <div className="canvas" data-busy={busy} data-bare={opening.bare}>
       <div className="canvas-main">
@@ -47,24 +51,27 @@ export function Shell({
               data-real={market.real}
               onClick={canvas.refresh}
               disabled={market.loading}
-              title={t("Cập nhật giá", "Refresh prices")}
+              data-old={age !== undefined}
+              title={
+                market.real && age === undefined
+                  ? t("Giá trực tiếp từ Stellar", "Live from Stellar")
+                  : t("Cập nhật giá", "Refresh prices")
+              }
             >
               {market.real ? (
                 <>
-                  XLM <b>{price(market.now.xlm_price)}</b>{" "}
-                  <time>
-                    {new Date(market.now.at!).toLocaleTimeString(
-                      locale === "vi" ? "vi-VN" : "en-GB",
-                      { hour: "2-digit", minute: "2-digit" },
-                    )}
-                  </time>
+                  {age === undefined && (
+                    <i key={market.at} className="live-dot" aria-hidden="true" />
+                  )}
+                  XLM <b>{market.now.xlm_price.toFixed(5)}</b>
+                  {age !== undefined && <time>{t("cũ ", "old ") + ago(age, t)}</time>}
                 </>
               ) : market.loading ? (
                 t("Đang lấy giá…", "Getting prices…")
               ) : (
                 t("Giá mẫu", "Sample prices")
               )}
-              <ControlIcon name="refresh" size={15} />
+              {(!market.real || age !== undefined) && <ControlIcon name="refresh" size={15} />}
             </button>
           )}
           <AccountMenu portfolio={openPortfolio} />

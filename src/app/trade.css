@@ -991,11 +991,6 @@ b.change[data-up="false"] {
     display: none;
   }
 }
-@media (max-width: 1360px) {
-  .canvas-live time {
-    display: none;
-  }
-}
 @media (max-width: 1100px) {
   .desk,
   .desk[data-kind] {
@@ -1307,11 +1302,6 @@ b.change[data-up="false"] {
   outline: 2px solid var(--flame);
   border-radius: 8px;
 }
-@media (max-width: 1500px) {
-  .canvas-live time {
-    display: none;
-  }
-}
 @media (max-width: 819px) {
   .account summary {
     justify-content: center;
@@ -1327,4 +1317,21 @@ b.change[data-up="false"] {
 }
 .panel h2 > .tag {
   margin-left: 8px;
+}
+
+/* A price that stopped updating says so. */
+.stale {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff1d6;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+/* A strategy runs edge to edge, so its note does too. */
+.strat > .stale {
+  margin: 0;
+  padding-inline: 18px;
+  border-radius: 0;
 }

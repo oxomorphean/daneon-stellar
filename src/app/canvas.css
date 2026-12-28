@@ -38,10 +38,31 @@
   white-space: nowrap;
 }
 .canvas-live time {
-  color: var(--muted);
+  color: var(--alert-text);
 }
 .canvas-live:enabled:hover {
   border-color: var(--flame);
+}
+/* Beats once with every price that comes in. */
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--flame);
+  animation: beat 1.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
+@keyframes beat {
+  from {
+    box-shadow: 0 0 0 0 rgb(255 140 0 / 55%);
+  }
+  to {
+    box-shadow: 0 0 0 9px rgb(255 140 0 / 0%);
+  }
 }
 
 .board {
@@ -1643,9 +1664,6 @@
   .canvas-main {
     flex: 1;
     padding: 0 14px 20px;
-  }
-  .canvas-live time {
-    display: none;
   }
   .topbar {
     flex-wrap: wrap;

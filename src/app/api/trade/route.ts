@@ -7,13 +7,14 @@ export const runtime = "nodejs";
 
 // Shared by all visitors. Answers come from a cache, so these stop floods rather than people.
 const limits = {
-  board: perMinute(400),
+  board: perMinute(600),
+  spots: perMinute(900),
   candles: perMinute(300),
-  book: perMinute(500),
-  quote: perMinute(150),
+  book: perMinute(900),
+  quote: perMinute(300),
   series: perMinute(120),
   earn: perMinute(300),
-  exit: perMinute(120),
+  exit: perMinute(400),
   rest: perMinute(90),
   pace: perMinute(120),
 };

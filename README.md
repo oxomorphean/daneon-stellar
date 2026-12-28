@@ -57,7 +57,7 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 | --- | --- |
 | **Signed on Testnet** | Swaps, limit orders, payments, pool deposits and exits, Blend deposits, loans, repayments and withdrawals. XLM and USDC only |
 | **Signed on Testnet, against a copied market** | The exit of any listed token. The test token, the test USDC and the offers that buy it come from throwaway keys made in your tab. Their prices follow the Mainnet quotes for the sizes shown, and prices between two sizes are averaged |
-| **Live Mainnet data, read only** | Prices, candles, order books, routes, Blend rates and any public address you paste |
+| **Live Mainnet data, read only** | Prices, candles, order books, routes, Blend rates and any public address you paste. [How fresh each one is](docs/generative-ui.md#how-fresh-the-figures-are) |
 | **Simulated** | Swap tickets and strategies with another token, such as BTC or AQUA, run in a local demo wallet at live quotes. A demo order does not move the market |
 | **Estimated** | The days a waiting order needs. It is the average trading of the last 30 days, as if every trade bought from you, so expect longer |
 | **Not built** | Mainnet signing, redeeming a token with its issuer, and our own contract. The ledger already enforces the loss limit, so DaNeon calls Blend and Stellar’s own exchange and pools |

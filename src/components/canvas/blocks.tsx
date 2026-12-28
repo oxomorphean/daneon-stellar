@@ -37,7 +37,8 @@ import { marketFor } from "../trade/Orders";
 import { Change, Pills, px, Waiting } from "../trade/parts";
 import { Reserves } from "../trade/Reserves";
 import { Ticket } from "../trade/Ticket";
-import { useFeed } from "../trade/useFeed";
+import { Stale } from "../trade/Stale";
+import { FAST, useFeed } from "../trade/useFeed";
 import { useAccount } from "../wallet/Account";
 import type { Token } from "@/lib/trade/tokens";
 import { Curve, Knob, show, tick, withUnit, type Point } from "./parts";
@@ -345,11 +346,11 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
       ? { kind: "exit" as const, asset: assets[i], unit: "USDC" as const, sizes: [String(amount)] }
       : null;
   const reads = [
-    useFeed<"exit">(query(0), 60_000, 300),
-    useFeed<"exit">(query(1), 60_000, 300),
-    useFeed<"exit">(query(2), 60_000, 300),
-    useFeed<"exit">(query(3), 60_000, 300),
-    useFeed<"exit">(query(4), 60_000, 300),
+    useFeed<"exit">(query(0), FAST, 300),
+    useFeed<"exit">(query(1), FAST, 300),
+    useFeed<"exit">(query(2), FAST, 300),
+    useFeed<"exit">(query(3), FAST, 300),
+    useFeed<"exit">(query(4), FAST, 300),
   ];
   if (!market.asked) return <Missing market={market} refresh={refresh} />;
   const rows = assets
@@ -358,13 +359,19 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
       error: reads[i].error,
       retry: reads[i].retry,
       known: !!reads[i].data,
+      since: reads[i].since,
       out: reads[i].data && outs(reads[i].data!)[0],
     }))
     .sort((x, y) => (x.out?.cost ?? Infinity) - (y.out?.cost ?? Infinity) || 0);
   const top = Math.max(...rows.map((r) => r.out?.cost ?? 0), 1e-9),
-    failed = rows.filter((r) => r.error && !r.known);
+    failed = rows.filter((r) => r.error && !r.known),
+    since = rows.flatMap((r) => r.since ?? []);
   return (
     <div>
+      <Stale
+        at={since.length ? Math.min(...since) : undefined}
+        retry={() => rows.forEach((r) => r.retry())}
+      />
       <ul className="bars">
         {rows.map(({ asset, out, known, error }) => (
           <li key={asset} data-testid={"bar-" + asset}>
@@ -518,7 +525,7 @@ export const tokenBlocks = (asset: Token, t: (vi: string, en: string) => string)
 type Opens = { open: (token: Token) => void };
 
 export function MarketBlock({ block, market, change, refresh, open }: Props<"market"> & Opens) {
-  const feed = useFeed<"board">(market.asked ? { kind: "board" } : null, 60_000),
+  const feed = useFeed<"board">(market.asked ? { kind: "board" } : null, FAST),
     { assets, sort, down, count } = block;
   if (!feed.data)
     return (
@@ -530,14 +537,17 @@ export function MarketBlock({ block, market, change, refresh, open }: Props<"mar
     down,
   ).slice(0, assets.length || count);
   return (
-    <MarketTable
-      board={feed.data}
-      rows={rows}
-      sort={sort}
-      down={down}
-      pick={(key) => change({ sort: key, down: key === sort ? !down : true })}
-      open={open}
-    />
+    <>
+      <Stale at={feed.since} retry={feed.retry} />
+      <MarketTable
+        board={feed.data}
+        rows={rows}
+        sort={sort}
+        down={down}
+        pick={(key) => change({ sort: key, down: key === sort ? !down : true })}
+        open={open}
+      />
+    </>
   );
 }
 
@@ -551,20 +561,21 @@ const frameNames = [
 export function TokenBlock({ block, market, change, refresh }: Props<"token">) {
   const { t } = useLanguage(),
     { asset, quote, frame, view } = block;
-  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, 60_000),
+  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, FAST),
     feed = useFeed<"candles">(
       market.asked && view === "chart" ? ({ kind: "candles", asset, quote, frame } as never) : null,
       60_000,
     ),
     book = useFeed<"book">(
       market.asked && view === "book" ? ({ kind: "book", asset, quote } as never) : null,
-      20_000,
+      5_000,
     );
   const row = board.data?.rows.find((r) => r.code === asset),
     spot = row?.price ?? (quote === "USDC" ? feed.data?.rows.at(-1)?.[4] : undefined);
   if (!market.asked) return <Missing market={market} refresh={refresh} />;
   return (
     <div>
+      <Stale at={board.since} retry={board.retry} />
       <div className="price-head">
         <p className="big">
           {px(spot)} <small>USDC</small>
@@ -619,7 +630,7 @@ export function SwapBlock({
   const [typed, setTyped] = useState<string>(),
     { asset, side, pay } = block,
     plain = String(Number(block.amount.toFixed(7)));
-  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, 60_000);
+  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, FAST);
   if (!market.asked) return <Missing market={market} refresh={refresh} />;
   return (
     <Ticket

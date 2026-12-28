@@ -19,6 +19,7 @@ const { poolFor } = await import("../src/lib/settlement/pool.ts");
 const { capacity, markets } = await import("../src/lib/settlement/preview.ts");
 const { decodePositions, health } = await import("../src/lib/settlement/exits.ts");
 const { borrowing } = await import("./loan.ts");
+const { mainnetPrice } = await import("./price.ts");
 
 // --blend makes a market in the USDC that Blend lends, so deposits, loans and swaps can share one token.
 const blend = process.argv.includes("--blend"),
@@ -101,9 +102,10 @@ async function blendMarket(keys) {
       ]),
     );
   });
-  // Near the real market, so figures on the canvas and on Testnet stay close.
-  const mid = units(process.env.DANEON_SEED_PRICE ?? "0.116"),
+  // At the real market, so figures on the canvas and on Testnet stay close.
+  const mid = units(process.env.DANEON_SEED_PRICE ?? (await mainnetPrice(signal))),
     price = Number(decimal(mid));
+  console.log("XLM at", price, process.env.DANEON_SEED_PRICE ? "USDC, as told" : "USDC on Mainnet");
   requireState(mid >= units("0.05") && mid <= units("2"), "changed");
   // An old pool with a few coins in it holds a stray price. A swap of the right size brings it to the market.
   await step("align", maker, async () => {
@@ -343,7 +345,7 @@ async function seed() {
     requireState(lstatSync(folder).isDirectory(), "unavailable");
   }
   if (!existsSync(file)) {
-    const price = process.env.DANEON_SEED_PRICE ?? "0.16";
+    const price = process.env.DANEON_SEED_PRICE ?? (await mainnetPrice(signal));
     requireState(units(price) >= units("0.05") && units(price) <= units("2"), "changed");
     write(
       file,

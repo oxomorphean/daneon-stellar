@@ -96,6 +96,14 @@ export function readings(live: Live): Readings | undefined {
   };
 }
 
+/** The same readings at a newer XLM price. Blend's rates move slowly and keep their own time. */
+export const repriced = (old: Readings, price: number): Readings => ({
+  ...old,
+  xlm_price: price,
+  desk: { ...old.desk, price },
+  terms: { ...old.terms, price },
+});
+
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,19}$/),
   title = z.string().trim().min(1).max(48);
 
