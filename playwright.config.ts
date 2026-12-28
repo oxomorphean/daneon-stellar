@@ -11,27 +11,53 @@ export default defineConfig({
   retries: 0,
   timeout: 30_000,
   reporter: "list",
-  use: { baseURL, channel, headless: true, locale: "en-US", trace: "off", screenshot: "off", video: "off" },
-  webServer: [{
-    command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3411",
-    url: baseURL,
-    reuseExistingServer: false,
-    env: {
-      NEXT_TELEMETRY_DISABLED: "1", DEEPSEEK_API_KEY: "", DANEON_DEFAULT_LOCALE: "",
-      DANEON_MARKETS: process.env.LIVE_MARKETS === "1" ? "auto" : "manual",
-      DANEON_TESTNET_WRITES: "on",
+  use: {
+    baseURL,
+    channel,
+    headless: true,
+    locale: "en-US",
+    trace: "off",
+    screenshot: "off",
+    video: "off",
+  },
+  webServer: [
+    {
+      command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3411",
+      url: baseURL,
+      reuseExistingServer: false,
+      env: {
+        NEXT_TELEMETRY_DISABLED: "1",
+        DEEPSEEK_API_KEY: "",
+        DANEON_DEFAULT_LOCALE: "",
+        DANEON_MARKETS: process.env.LIVE_MARKETS === "1" ? "auto" : "manual",
+        DANEON_TESTNET_WRITES: "on",
+      },
     },
-  }, {
-    // The canvas with DeepSeek switched on. Specs answer /api/canvas in the browser, so this key is never sent.
-    command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3412",
-    url: "http://127.0.0.1:3412",
-    reuseExistingServer: false,
-    env: { NEXT_TELEMETRY_DISABLED: "1", DEEPSEEK_API_KEY: "browser-test-only", DEEPSEEK_MODEL: "", DANEON_DEFAULT_LOCALE: "", DANEON_MARKETS: "manual" },
-  }, {
-    // Signing screens against the rehearsal service, which never builds or sends a transaction.
-    command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3413",
-    url: "http://127.0.0.1:3413",
-    reuseExistingServer: false,
-    env: { NEXT_TELEMETRY_DISABLED: "1", DEEPSEEK_API_KEY: "browser-test-only", DANEON_DEFAULT_LOCALE: "", DANEON_MARKETS: "manual", DANEON_SETTLEMENT: "rehearsal" },
-  }],
+    {
+      // The canvas with DeepSeek switched on. Specs answer /api/canvas in the browser, so this key is never sent.
+      command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3412",
+      url: "http://127.0.0.1:3412",
+      reuseExistingServer: false,
+      env: {
+        NEXT_TELEMETRY_DISABLED: "1",
+        DEEPSEEK_API_KEY: "browser-test-only",
+        DEEPSEEK_MODEL: "",
+        DANEON_DEFAULT_LOCALE: "",
+        DANEON_MARKETS: "manual",
+      },
+    },
+    {
+      // Signing screens against the rehearsal service, which never builds or sends a transaction.
+      command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3413",
+      url: "http://127.0.0.1:3413",
+      reuseExistingServer: false,
+      env: {
+        NEXT_TELEMETRY_DISABLED: "1",
+        DEEPSEEK_API_KEY: "browser-test-only",
+        DANEON_DEFAULT_LOCALE: "",
+        DANEON_MARKETS: "manual",
+        DANEON_SETTLEMENT: "rehearsal",
+      },
+    },
+  ],
 });

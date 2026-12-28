@@ -7,9 +7,20 @@ import { SAMPLE } from "./fixtures";
 const corrected = { ...initial, binh: units("250") };
 
 describe("decimal invariants", () => {
-  it.each(["-1", "0", "0001", "1.23456789", "1e3", "1,000", " 1", "+3", "1.", ".12", "1\n", "922337203685.4775808"])(
-    "rejects %j without rounding", value => expect(() => units(value)).toThrow(),
-  );
+  it.each([
+    "-1",
+    "0",
+    "0001",
+    "1.23456789",
+    "1e3",
+    "1,000",
+    " 1",
+    "+3",
+    "1.",
+    ".12",
+    "1\n",
+    "922337203685.4775808",
+  ])("rejects %j without rounding", (value) => expect(() => units(value)).toThrow());
   it("preserves the entire int64 range", () => {
     expect(units("922337203685.4775807")).toBe(MAX_AMOUNT);
     expect(formatted(MAX_AMOUNT)).toBe("922,337,203,685.4775807");
@@ -25,12 +36,20 @@ describe("two payments, one reserve", () => {
   it("explains which branch makes the entire plan impossible", () => {
     const result = checkPayments(initial, SAMPLE);
     expect(result).toMatchObject({
-      ready: false, left: units("200"), total: units("800"), shortfall: 0n, blocked: ["binh"],
+      ready: false,
+      left: units("200"),
+      total: units("800"),
+      shortfall: 0n,
+      blocked: ["binh"],
       branches: { an: { reason: "ok" }, binh: { label: "50 over limit", available: units("250") } },
     });
     expect(alternative(initial, SAMPLE, result)).toEqual({ key: "binh", next: corrected });
     expect(initial.binh).toBe(units("300"));
-    expect(checkPayments(corrected, SAMPLE)).toMatchObject({ ready: true, total: units("750"), left: units("250") });
+    expect(checkPayments(corrected, SAMPLE)).toMatchObject({
+      ready: true,
+      total: units("750"),
+      left: units("250"),
+    });
   });
 
   it("handles a single-stroop boundary and offer liabilities on both ends", () => {

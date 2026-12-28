@@ -1,10 +1,10 @@
 import { decimal, MAX_AMOUNT, units } from "./amount";
 
 export const PAYEES = ["an", "binh"] as const;
-export type Payee = typeof PAYEES[number];
+export type Payee = (typeof PAYEES)[number];
 export const NAMES: Record<Payee, string> = { an: "An", binh: "Bình" };
 export const FIELDS = [...PAYEES, "reserve"] as const;
-export type Field = typeof FIELDS[number];
+export type Field = (typeof FIELDS)[number];
 export type Plan = Readonly<Record<Field, bigint>>;
 export type PlanText = Record<Field, string>;
 

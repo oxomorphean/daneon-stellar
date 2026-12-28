@@ -4,5 +4,5 @@ import { workspaceOptions } from "@/app/options";
 export const dynamic = "force-dynamic";
 
 export default function Home() {
-  return <Workspace {...workspaceOptions()}/>;
+  return <Workspace {...workspaceOptions()} />;
 }

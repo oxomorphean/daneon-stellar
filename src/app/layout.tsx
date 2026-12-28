@@ -15,9 +15,19 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const saved = (await cookies()).get("daneon_stellar_lang")?.value;
   const preferred = saved === "vi" || saved === "en" ? saved : process.env.DANEON_DEFAULT_LOCALE;
-  const locale = preferred === "vi" || preferred === "en" ? preferred :
-    (await headers()).get("accept-language")?.startsWith("vi") ? "vi" : "en";
-  return <html lang={locale}><body><LanguageProvider initial={locale}>
-    <main className="layout">{children}</main>
-  </LanguageProvider></body></html>;
+  const locale =
+    preferred === "vi" || preferred === "en"
+      ? preferred
+      : (await headers()).get("accept-language")?.startsWith("vi")
+        ? "vi"
+        : "en";
+  return (
+    <html lang={locale}>
+      <body>
+        <LanguageProvider initial={locale}>
+          <main className="layout">{children}</main>
+        </LanguageProvider>
+      </body>
+    </html>
+  );
 }

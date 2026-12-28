@@ -20,17 +20,24 @@ export type Directory = Readonly<{ source: string; issuer: string; an: string; b
 
 export function validateDirectory(book: Directory) {
   const keys = [book.source, book.issuer, book.an, book.binh];
-  requirePayment(keys.every(k => typeof k === "string" && StrKey.isValidEd25519PublicKey(k)),
-    "Use four valid Stellar G addresses. Never enter a secret key.");
-  requirePayment(new Set(keys).size === keys.length,
-    "The team, issuer, An and Bình must have different addresses.");
+  requirePayment(
+    keys.every((k) => typeof k === "string" && StrKey.isValidEd25519PublicKey(k)),
+    "Use four valid Stellar G addresses. Never enter a secret key.",
+  );
+  requirePayment(
+    new Set(keys).size === keys.length,
+    "The team, issuer, An and Bình must have different addresses.",
+  );
 }
 
 export async function ensureTestnet(server: Pick<Server, "getNetwork"> = testnet) {
   const network = await server.getNetwork();
-  requirePayment(network.passphrase === Networks.TESTNET, "Wrong network. Only Stellar Testnet is supported.");
+  requirePayment(
+    network.passphrase === Networks.TESTNET,
+    "Wrong network. Only Stellar Testnet is supported.",
+  );
 }
 
 export function hex(bytes: Uint8Array): string {
-  return Array.from(bytes, v => v.toString(16).padStart(2, "0")).join("");
+  return Array.from(bytes, (v) => v.toString(16).padStart(2, "0")).join("");
 }

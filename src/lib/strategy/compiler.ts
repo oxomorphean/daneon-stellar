@@ -5,13 +5,20 @@ const HUNDRED = 100n * SCALE;
 
 export function titleFor(step: Step): string {
   switch (step.kind) {
-    case "lend": return step.target ? "Lend on " + step.target : "Lend";
-    case "borrow": return step.target ? "Borrow on " + step.target : "Borrow";
-    case "swap": return "Swap to " + step.target;
-    case "pool": return "Pool with " + step.target;
-    case "dca": return "Buy " + step.target + " over time";
-    case "reserve": return "Keep liquid";
-    case "pay": return step.target;
+    case "lend":
+      return step.target ? "Lend on " + step.target : "Lend";
+    case "borrow":
+      return step.target ? "Borrow on " + step.target : "Borrow";
+    case "swap":
+      return "Swap to " + step.target;
+    case "pool":
+      return "Pool with " + step.target;
+    case "dca":
+      return "Buy " + step.target + " over time";
+    case "reserve":
+      return "Keep liquid";
+    case "pay":
+      return step.target;
   }
 }
 
@@ -34,6 +41,7 @@ export type FlowNode = {
   interest?: bigint;
   children: number[];
 };
+
 export type Drawing = {
   plan: Plan;
   nodes: FlowNode[];
@@ -42,20 +50,21 @@ export type Drawing = {
 };
 
 export function split(total: bigint, steps: Step[]) {
-  let percentSum = 0n, residual = total;
-  const shares = steps.map(step => {
+  let percentSum = 0n,
+    residual = total;
+  const shares = steps.map((step) => {
     if (step.size === "rest" || step.size === "equal") return undefined;
     const percent = fraction(step.size);
     const ratio = percent === undefined ? undefined : units(percent);
     if (ratio !== undefined) percentSum += ratio;
-    const value = ratio === undefined ? units(step.size) : total * ratio / HUNDRED;
+    const value = ratio === undefined ? units(step.size) : (total * ratio) / HUNDRED;
     residual -= value;
     return value;
   });
   const short = residual < 0n || percentSum > HUNDRED;
   if (!short) {
     // The final equal share receives any dust. No funds disappear or get created.
-    let portions = BigInt(shares.filter(v => v === undefined).length);
+    let portions = BigInt(shares.filter((v) => v === undefined).length);
     for (const [index, value] of shares.entries()) {
       if (value !== undefined) continue;
       const part = residual / portions--;
@@ -70,11 +79,11 @@ export function isInterest(kind: Action) {
   return kind === "lend" || kind === "borrow";
 }
 
-export type QuotedValue = {amount:bigint;received:bigint;source:string;target:string};
+export type QuotedValue = { amount: bigint; received: bigint; source: string; target: string };
 
-function calculate(node: FlowNode, step: Step, input: bigint, quote?:QuotedValue) {
-  if (!input && step.kind==="reserve" && step.size==="rest") {
-    node.output=0n;
+function calculate(node: FlowNode, step: Step, input: bigint, quote?: QuotedValue) {
+  if (!input && step.kind === "reserve" && step.size === "rest") {
+    node.output = 0n;
     return;
   }
   if (!input) {
@@ -91,15 +100,20 @@ function calculate(node: FlowNode, step: Step, input: bigint, quote?:QuotedValue
       return;
     }
     const rate = units(step.rate);
-    if (step.kind === "swap" && quote?.amount===input && quote.source===node.source && quote.target===node.asset) {
-      node.output=quote.received;
+    if (
+      step.kind === "swap" &&
+      quote?.amount === input &&
+      quote.source === node.source &&
+      quote.target === node.asset
+    ) {
+      node.output = quote.received;
     } else if (step.kind === "dca") {
       const { each, final, count } = tranches(input, step.term);
-      node.output = each * rate / SCALE * (count - 1n) + final * rate / SCALE;
-      if (each * rate / SCALE === 0n) node.issue = "Too little per purchase";
+      node.output = ((each * rate) / SCALE) * (count - 1n) + (final * rate) / SCALE;
+      if ((each * rate) / SCALE === 0n) node.issue = "Too little per purchase";
     } else {
       // For the pool we display the counter-asset side, not an invented LP token.
-      node.output = (step.kind === "pool" ? input / 2n : input) * rate / SCALE;
+      node.output = ((step.kind === "pool" ? input / 2n : input) * rate) / SCALE;
     }
     if (!node.output || node.output > MAX_AMOUNT || node.issue) {
       node.issue ??= node.output ? "Output exceeds the amount limit" : "Below asset precision";
@@ -108,25 +122,40 @@ function calculate(node: FlowNode, step: Step, input: bigint, quote?:QuotedValue
   } else {
     node.output = input;
     if (isInterest(step.kind) && step.rate && step.term) {
-      node.interest = input * units(step.rate, true) * BigInt(step.term) / (HUNDRED * 365n);
+      node.interest = (input * units(step.rate, true) * BigInt(step.term)) / (HUNDRED * 365n);
     }
   }
 }
 
 /** Drafts are untrusted. Evaluate in topological order, once per source, in integer stroops. */
-export function compile(value: Plan, quotes?:ReadonlyMap<number,QuotedValue>): Drawing {
+export function compile(value: Plan, quotes?: ReadonlyMap<number, QuotedValue>): Drawing {
   const plan = checkPlan(value);
   const capital = units(plan.capital);
-  const nodes: FlowNode[] = [{
-    id: 0, parent: -1, title: "Starting balance", depth: 0, source: plan.asset, asset: plan.asset,
-    input: capital, output: capital, children: [],
-  }];
+  const nodes: FlowNode[] = [
+    {
+      id: 0,
+      parent: -1,
+      title: "Starting balance",
+      depth: 0,
+      source: plan.asset,
+      asset: plan.asset,
+      input: capital,
+      output: capital,
+      children: [],
+    },
+  ];
   for (const [index, step] of plan.steps.entries()) {
     const parent = nodes[step.parent];
     parent.children.push(index + 1);
     nodes.push({
-      id: index + 1, parent: step.parent, depth: parent.depth + 1, title: titleFor(step), step,
-      source: parent.asset, asset: needsAsset(step.kind) ? step.target : parent.asset, children: [],
+      id: index + 1,
+      parent: step.parent,
+      depth: parent.depth + 1,
+      title: titleFor(step),
+      step,
+      source: parent.asset,
+      asset: needsAsset(step.kind) ? step.target : parent.asset,
+      children: [],
     });
   }
   for (const node of nodes) {
@@ -138,9 +167,15 @@ export function compile(value: Plan, quotes?:ReadonlyMap<number,QuotedValue>): D
       for (const id of node.children) nodes[id].issue = "Waiting for " + node.title;
       continue;
     }
-    const group = split(node.output, node.children.map(id => plan.steps[id - 1]));
+    const group = split(
+      node.output,
+      node.children.map((id) => plan.steps[id - 1]),
+    );
     if (group.short) {
-      node.issue = group.residual < 0n ? money(-group.residual, node.asset) + " over budget" : "Percentages exceed 100%";
+      node.issue =
+        group.residual < 0n
+          ? money(-group.residual, node.asset) + " over budget"
+          : "Percentages exceed 100%";
     } else if (node.step?.kind !== "lend") {
       node.free = group.residual;
     }
@@ -148,11 +183,17 @@ export function compile(value: Plan, quotes?:ReadonlyMap<number,QuotedValue>): D
       const child = nodes[id];
       const input = group.shares[i];
       child.input = input;
-      if (group.short || input === undefined) child.issue = "Over budget at " + node.title.toLowerCase();
+      if (group.short || input === undefined)
+        child.issue = "Over budget at " + node.title.toLowerCase();
       else calculate(child, plan.steps[id - 1], input, quotes?.get(child.id));
     }
   }
-  return { plan, nodes, depth: Math.max(...nodes.map(n => n.depth)), issues: nodes.filter(n => n.issue) };
+  return {
+    plan,
+    nodes,
+    depth: Math.max(...nodes.map((n) => n.depth)),
+    issues: nodes.filter((n) => n.issue),
+  };
 }
 
 export function tranches(input: bigint, term: string) {

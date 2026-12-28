@@ -19,7 +19,8 @@ export async function readJSON(source: Request | Response, payloadLimit: number)
   if (!source.body || Number(source.headers.get("content-length")) > payloadLimit) return;
   const reader = source.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0, raw = "";
+  let size = 0,
+    raw = "";
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -38,7 +39,10 @@ export function perMinute(limit: number) {
   let calls = 0;
   return () => {
     const now = Math.floor(Date.now() / 60_000);
-    if (now !== minute) { minute = now; calls = 0; }
+    if (now !== minute) {
+      minute = now;
+      calls = 0;
+    }
     return ++calls <= limit;
   };
 }

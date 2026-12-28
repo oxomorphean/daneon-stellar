@@ -1,0 +1,6 @@
+# Written by npm and by scripts/exit-survey.ts
+package-lock.json
+src/lib/exit/survey.json
+
+# Prose, laid out by hand
+*.md
