@@ -206,6 +206,7 @@ test("the home page shows the quotes of this moment", async ({ page }) => {
   await page.locator(".canvas-live").click();
   await expect(page.getByTestId("exit-answer")).toHaveText("Bán ngay 5,000, chờ bán 5,000");
   await page.getByRole("button", { name: "DaNeon, về trang chủ" }).click();
+  await page.getByRole("button", { name: "Thoát USDY", exact: true }).hover();
   await expect(page.getByTestId("show-source")).toHaveText(
     "Giá USDY trên Stellar lúc này, tính theo USDC",
   );

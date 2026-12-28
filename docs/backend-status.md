@@ -111,6 +111,7 @@ Hộp ký lệnh lấy mức nhận tối thiểu và đường đi từ báo gi
 - Nạp pool theo đúng tỷ lệ của pool, phần dư ở lại ví.
 - Ví phải có đủ toàn bộ vốn trước chữ ký đầu tiên. Bước đã ghi không hoàn tác nếu bước sau dừng.
 - Mất kết quả thì khóa mọi nút ký, chỉ còn **Kiểm tra trạng thái**. Tải lại trang giữa chừng thì biên nhận và tiến độ vẫn còn ([runJournal.ts](../src/lib/settlement/runJournal.ts)), tra xong hash là chạy tiếp được.
+- **Thoát token** ký bằng ví đã kết nối nếu ví ở Testnet, không thì bằng ví tạm của tab. Ví đã kết nối mở hai popup: nhận hai token thử, rồi ký lệnh. Friendbot nạp cho nơi phát hành, không lấy XLM của ví. Mỗi lần chép thị trường, ví giữ thêm hai token thử, khóa 1 XLM, và 0,5 XLM nữa nếu còn lệnh chờ.
 - **Chạy thử** với ví thật đọc giá, thanh khoản và hạn mức Testnet, báo số chữ ký và bước nào sẽ dừng. Không ký.
 - Chỉ khoản gửi được một bước vay dùng tới mới tính là thế chấp.
 

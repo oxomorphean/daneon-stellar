@@ -41,9 +41,9 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 
 ## Try it in three minutes
 
-1. The page opens by showing how it works: a sentence is typed, and its words turn into the parts of an interface. Choose **Exit USDY** in the chat on the right, or **Try this sentence**: it is asked for you and the interface is built from live quotes.
+1. The page opens by showing how it works: a sentence is typed, and its words turn into the parts of an interface. Choose **Exit USDY** in the chat on the right: it is asked for you and the interface is built from live quotes.
 2. Choose the suggestions above the input: **What if I must be out today?**, then **What about the rest?** Each one lays the same exit out again. Choose a highlighted word to reach its control, or drag a slider and watch the sentence change.
-3. **Sign for real on Testnet**. The market is copied in three steps, shown as they finish, in 15 to 30 seconds. Then **Try selling it all** and **Sign**. Both links open the transaction: one refused, one with two operations and one signature.
+3. **Sign for real on Testnet**. The market is copied in three steps, shown as they finish, in 15 to 30 seconds. Then **Try selling it all** and **Sign**. Both links open the transaction: one refused, one with two operations and one signature. If you connected Varial on Testnet first, it opens its own popup for each signature. Otherwise a throwaway wallet signs in the tab.
 4. Choose the logo to go home, then **XLM hedge**, then **Sign for real on Testnet**. It opens a throwaway wallet with 10,000 test XLM from Friendbot, reads Testnet prices and prepares the first signature. The key stays in the tab and is gone on reload.
 5. **Sign** three times: a swap, a Blend deposit with a loan against it, and a second swap. Every step links to its transaction.
 6. Under **Details**, **Dry run** checks Testnet prices, liquidity and limits without signing, and **Step by step** signs one step at a time.
@@ -56,7 +56,7 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 | | |
 | --- | --- |
 | **Signed on Testnet** | Swaps, limit orders, payments, pool deposits and exits, Blend deposits, loans, repayments and withdrawals. XLM and USDC only |
-| **Signed on Testnet, against a copied market** | The exit of any listed token. The test token, the test USDC and the offers that buy it come from throwaway keys made in your tab. Their prices follow the Mainnet quotes for the sizes shown, and prices between two sizes are averaged |
+| **Signed on Testnet, against a copied market** | The exit of any listed token. The test token, the test USDC and the offers that buy it come from throwaway keys made in your tab. With a wallet connected, that wallet holds the tokens and signs. Their prices follow the Mainnet quotes for the sizes shown, and prices between two sizes are averaged |
 | **Live Mainnet data, read only** | Prices, candles, order books, routes, Blend rates and any public address you paste. [How fresh each one is](docs/generative-ui.md#how-fresh-the-figures-are) |
 | **Simulated** | Swap tickets and strategies with another token, such as BTC or AQUA, run in a local demo wallet at live quotes. A demo order does not move the market |
 | **Estimated** | The days a waiting order needs. It is the average trading of the last 30 days, as if every trade bought from you, so expect longer |

@@ -68,6 +68,24 @@ export function scenes(t: Translate): Scene[] {
     out = t("Thoát 10,000 USDY, lỗ tối đa 1%", "Exit 10,000 USDY, 1% loss at most");
   return [
     {
+      name: t("Hedge XLM", "XLM hedge"),
+      ask: t(
+        "Bán nửa, short XLM trên Blend, vốn 100 XLM",
+        "Sell half, short XLM on Blend, 100 XLM",
+      ),
+      cues: [
+        { word: t("Bán nửa", "Sell half"), makes: ["sell", "cash"] },
+        { word: "short XLM", makes: ["loan", "short"] },
+        { word: "Blend", makes: ["lend"] },
+        { word: "100 XLM", makes: ["wallet"] },
+      ],
+      blocks: desk("ex_cover", t("Hedge túi XLM", "Hedged XLM bag"), 100, "XLM", cover(45)),
+      acts: [
+        stress(-40, 0, "XLM"),
+        { ask: t("Hạ LTV còn 25%", "Cut LTV to 25%"), edit: { ex_cover: { legs: cover(25) } } },
+      ],
+    },
+    {
       name: t("Thoát USDY", "Exit USDY"),
       ask: out,
       cues: [
@@ -120,24 +138,6 @@ export function scenes(t: Translate): Scene[] {
           edit: { ex_exit: { amount: 1000 } },
         },
         { ask: t("So với USTRY và CETES", "Compare with USTRY and CETES"), show: "ex_peers" },
-      ],
-    },
-    {
-      name: t("Hedge XLM", "XLM hedge"),
-      ask: t(
-        "Bán nửa, short XLM trên Blend, vốn 100 XLM",
-        "Sell half, short XLM on Blend, 100 XLM",
-      ),
-      cues: [
-        { word: t("Bán nửa", "Sell half"), makes: ["sell", "cash"] },
-        { word: "short XLM", makes: ["loan", "short"] },
-        { word: "Blend", makes: ["lend"] },
-        { word: "100 XLM", makes: ["wallet"] },
-      ],
-      blocks: desk("ex_cover", t("Hedge túi XLM", "Hedged XLM bag"), 100, "XLM", cover(45)),
-      acts: [
-        stress(-40, 0, "XLM"),
-        { ask: t("Hạ LTV còn 25%", "Cut LTV to 25%"), edit: { ex_cover: { legs: cover(25) } } },
       ],
     },
     {

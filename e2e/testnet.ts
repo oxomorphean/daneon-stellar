@@ -46,6 +46,8 @@ function ledger(seq: number) {
     sequence: seq,
     ledgerCloseTime: String(Math.floor(Date.now() / 1000)),
     headerXdr: entry.toXdr("base64"),
+    /** The header alone, as the answer about the latest ledger has it. */
+    alone: header.toXdr("base64"),
     metadataXdr: meta.toXdr("base64"),
   };
 }
@@ -127,6 +129,17 @@ export async function fakeTestnet(page: Page, usdc = 0) {
           latestLedger: 9,
           entries: params.keys.flatMap((key) => entry(key, BigInt(usdc * 1e7))),
         });
+      case "getLatestLedger": {
+        const { hash, sequence, ledgerCloseTime, alone, metadataXdr } = ledger(9);
+        return answer({
+          id: hash,
+          sequence,
+          protocolVersion: 30,
+          closeTime: ledgerCloseTime,
+          headerXdr: alone,
+          metadataXdr,
+        });
+      }
       case "getFeeStats":
         return answer({
           inclusionFee: { p95: "100" },

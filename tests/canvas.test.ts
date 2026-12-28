@@ -498,10 +498,10 @@ describe("Composing with DeepSeek", () => {
 });
 
 describe("The opening", () => {
-  it("leads with the exit, then the strategy that can be signed", () =>
+  it("leads with the strategy that can be signed, then the exit", () =>
     expect(scenes((_, en) => en).map((s) => s.blocks[0].id)).toEqual([
-      "ex_exit",
       "ex_cover",
+      "ex_exit",
       "ex_basket",
     ]));
   it("suggests only what works without a model", () => {
@@ -509,7 +509,7 @@ describe("The opening", () => {
       pair.forEach((words, i) => expect(composeLocally(words, i === 0), words).toBeDefined());
   });
   it("shows one block first and the rest only when asked", () => {
-    const [exit] = scenes((_, en) => en),
+    const [, exit] = scenes((_, en) => en),
       last = (...asked: number[]) => script(exit, asked).at(-1)!;
     expect(last().shown).toEqual(["ex_exit"]);
     expect(last(0).patch.ex_exit).toMatchObject({

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk/base";
+import { Keypair } from "@stellar/stellar-sdk/base";
 import { draw, goLive, hold, home, swap } from "./board";
+import { connect, extension } from "./extension";
 
 /** Real swaps on public Testnet from the canvas. A throwaway Friendbot key answers in place of the Varial extension. */
 test.skip(
@@ -9,55 +10,6 @@ test.skip(
 );
 
 test.use({ locale: "vi-VN" });
-
-async function extension(page: Page, key: Keypair) {
-  await page.exposeFunction("signForTest", (xdr: string) => {
-    const tx = TransactionBuilder.fromXdr(xdr, Networks.TESTNET);
-    tx.sign(key);
-    return tx.toXdr();
-  });
-  await page.addInitScript(
-    ({ address, passphrase }) =>
-      addEventListener("message", async (event) => {
-        if (event.data?.source !== "FREIGHTER_EXTERNAL_MSG_REQUEST") return;
-        const refuse =
-          (window as unknown as { refuseOnce?: boolean }).refuseOnce &&
-          event.data.type === "SUBMIT_TRANSACTION";
-        if (refuse) {
-          (window as unknown as { refuseOnce?: boolean }).refuseOnce = false;
-          return postMessage(
-            {
-              source: "FREIGHTER_EXTERNAL_MSG_RESPONSE",
-              messagedId: event.data.messageId,
-              error: "declined",
-              apiError: { code: -4, message: "declined" },
-            },
-            location.origin,
-          );
-        }
-        const signed =
-          event.data.type === "SUBMIT_TRANSACTION"
-            ? await (
-                window as unknown as { signForTest: (xdr: string) => Promise<string> }
-              ).signForTest(event.data.transactionXdr)
-            : undefined;
-        postMessage(
-          {
-            source: "FREIGHTER_EXTERNAL_MSG_RESPONSE",
-            messagedId: event.data.messageId,
-            isConnected: true,
-            isAllowed: true,
-            publicKey: address,
-            signedTransaction: signed,
-            signerAddress: address,
-            networkDetails: { network: "TESTNET", networkUrl: "", networkPassphrase: passphrase },
-          },
-          location.origin,
-        );
-      }),
-    { address: key.publicKey(), passphrase: Networks.TESTNET },
-  );
-}
 
 const sign = (page: Page) => hold(page, 30_000);
 
@@ -82,10 +34,7 @@ test("sells XLM, then buys it back, with real hashes", async ({ page }) => {
   await extension(page, key);
   await draw(page, home, swap("XLM"));
   await goLive(page);
-  await page.locator(".account summary").click();
-  await page.locator(".account").getByRole("button", { name: "Kết nối Varial" }).click();
-  await expect(page.locator(".account")).toContainText("Testnet");
-  await page.keyboard.press("Escape");
+  await connect(page);
   const dialog = page.getByRole("dialog"),
     hashes: string[] = [];
   for (const [side, amount] of [
@@ -123,10 +72,7 @@ async function connected(page: Page, ...blocks: object[]) {
     await draw(page, home, ...blocks);
     await goLive(page);
   } else await page.goto(home);
-  await page.locator(".account summary").click();
-  await page.locator(".account").getByRole("button", { name: "Kết nối Varial" }).click();
-  await expect(page.locator(".account")).toContainText("Testnet");
-  await page.keyboard.press("Escape");
+  await connect(page);
   return key.publicKey();
 }
 
@@ -240,4 +186,33 @@ test("survives a declined signature and a lost result without signing twice", as
   expect(
     records.filter((tx: { source_account: string }) => tx.source_account === address),
   ).toHaveLength(1);
+});
+
+test("signs an exit from USDY in the connected wallet, two popups in all", async ({ page }) => {
+  test.setTimeout(150_000);
+  const key = Keypair.random(),
+    me = key.publicKey();
+  expect((await fetch("https://friendbot.stellar.org/?addr=" + me)).ok).toBe(true);
+  const asked = await extension(page, key);
+  await page.goto(home);
+  await page.getByRole("button", { name: "Thoát USDY", exact: true }).click();
+  await page.locator(".canvas-live").click();
+  await connect(page);
+  const row = page.getByRole("region", { name: "Ký trên Testnet" });
+  await row.getByRole("button", { name: "Ký thật trên Testnet" }).click({ timeout: 45_000 });
+  const sign = row.getByRole("button", { name: "Ký trong ví" });
+  await expect(sign).toBeEnabled({ timeout: 80_000 });
+  expect(asked).toHaveLength(1);
+  await sign.click();
+  await expect(row).toContainText("Xong, một giao dịch", { timeout: 45_000 });
+  expect(asked).toHaveLength(2);
+  const hash = (await row.getByRole("link").last().getAttribute("href"))!.split("/").pop()!;
+  console.log("Testnet exit in a connected wallet", hash);
+  await expect(async () => {
+    const tx = await (
+      await fetch("https://horizon-testnet.stellar.org/transactions/" + hash)
+    ).json();
+    expect(tx).toMatchObject({ successful: true, source_account: me });
+    expect(tx.signatures).toHaveLength(1);
+  }).toPass({ timeout: 20_000 });
 });

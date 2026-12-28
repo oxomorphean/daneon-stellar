@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Networks, TransactionBuilder } from "@stellar/stellar-sdk/base";
+import { Keypair, Networks, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk/base";
 import { stream } from "./board";
+import { connect, extension } from "./extension";
 import { fakeTestnet } from "./testnet";
 
 const real = process.env.LIVE_AI === "1" || process.env.LIVE_MARKETS === "1";
@@ -247,8 +248,8 @@ test.describe("The AI canvas", () => {
     await page.goto(home);
     await expect(page.locator("#ask")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".chat-tries button b")).toHaveText([
-      "Thoát USDY",
       "Hedge XLM",
+      "Thoát USDY",
       "Rổ BTC / ETH",
     ]);
     const show = page.locator(".show"),
@@ -256,6 +257,18 @@ test.describe("The AI canvas", () => {
       view = (await show.boundingBox())!;
     expect(chat.x).toBeGreaterThanOrEqual(view.x + view.width);
     // Words first, then the parts they turn into.
+    await expect(show.locator(".show-ask")).toHaveText(
+      "Bán nửa, short XLM trên Blend, vốn 100 XLM",
+    );
+    await expect(show.locator(".strat-node[data-off=false]")).toHaveCount(6, { timeout: 9000 });
+    await expect(show.locator(".show-result").first()).toHaveAttribute("data-off", "false", {
+      timeout: 8000,
+    });
+    // Pointing at an example in the chat shows that one, and it can be taken from here.
+    await page
+      .getByRole("group", { name: "Ví dụ" })
+      .getByRole("button", { name: "Thoát USDY" })
+      .hover();
     await expect(show.locator(".show-ask")).toHaveText("Thoát 10,000 USDY, lỗ tối đa 1%");
     await expect(show.locator("[data-piece=bars]")).toHaveAttribute("data-off", "false", {
       timeout: 8000,
@@ -263,20 +276,12 @@ test.describe("The AI canvas", () => {
     await expect(show.locator(".show-result")).toHaveAttribute("data-off", "false", {
       timeout: 8000,
     });
-    // Pointing at an example in the chat shows that one, and it can be taken from here.
-    await page
-      .getByRole("group", { name: "Ví dụ" })
-      .getByRole("button", { name: "Hedge XLM" })
-      .hover();
-    await expect(show.locator(".strat-node[data-off=false]")).toHaveCount(6, { timeout: 9000 });
     // It is a picture. Nothing is asked for the person, and no market read is spent on it.
     expect(reads).toEqual([]);
     await expect(page.locator(".board, .chat-next, .chat-turn, .canvas-live")).toHaveCount(0);
     expect(await page.locator(".canvas a[href^='/']").count()).toBe(0);
     await show.getByRole("button", { name: "Thử câu này" }).click();
-    await expect(page.locator(".chat-ask")).toHaveText([
-      "Bán nửa, short XLM trên Blend, vốn 100 XLM",
-    ]);
+    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 10,000 USDY, lỗ tối đa 1%"]);
     await expect(show).toHaveCount(0);
   });
 
@@ -808,6 +813,57 @@ test.describe("The AI canvas", () => {
     await page.keyboard.press("Enter");
     await expect(row).toContainText("Bán 800 USDY, đúng ngưỡng lỗ");
     await expect(row.locator(".progress")).toHaveCount(0);
+  });
+
+  test("signs an exit in the connected wallet, and in a throwaway one without it", async ({
+    page,
+  }) => {
+    const key = Keypair.random(),
+      asked = await extension(page, key),
+      filled: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("friendbot")) filled.push(new URL(r.url()).searchParams.get("addr")!);
+    });
+    await model(page);
+    const sent = await fakeTestnet(page);
+    await sales(page);
+    await page.goto(home);
+    await example(page, "Thoát USDY");
+    await live(page);
+    const row = block(page, "ex_exit").getByRole("region", { name: "Ký trên Testnet" }),
+      start = row.getByRole("button", { name: "Ký thật trên Testnet" }),
+      steps = row.locator(".progress li");
+    await expect(row).toContainText("Chạy trên bản sao Testnet");
+    await connect(page);
+    const short = key.publicKey().slice(0, 4) + "…" + key.publicKey().slice(-4);
+    await expect(row).toContainText("Ví " + short + " mở hai popup");
+    // Declined in the popup: nothing is sent, and it can be started again.
+    await page.evaluate(() => {
+      (window as unknown as { refuseOnce: boolean }).refuseOnce = true;
+    });
+    await start.click();
+    await expect(row.getByRole("alert")).toContainText("Bạn đã từ chối ký", { timeout: 15_000 });
+    expect(sent).toEqual([]);
+    await start.click();
+    await expect(steps).toHaveText([
+      /^Tạo nơi phát hành token thử/,
+      /^Cho ví nhận USDY và USDC thử/,
+      /^Đặt \d+ lệnh mua/,
+    ]);
+    await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(1);
+    // The wallet only agrees to hold the copies. No XLM of its own leaves it, and Friendbot fills the issuer.
+    const tx = TransactionBuilder.fromXdr(sent[0], Networks.TESTNET) as Transaction;
+    expect(tx.source).toBe(key.publicKey());
+    expect(tx.operations.map((o) => o.type)).toEqual(["changeTrust", "changeTrust"]);
+    expect(asked).toHaveLength(1);
+    expect(filled).toHaveLength(2);
+    expect(filled).not.toContain(key.publicKey());
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+    }
   });
 
   test("signs a strategy from one button, which opens the wallet first", async ({ page }) => {

@@ -8,16 +8,19 @@ import {
   type SubmitStage,
   type TransactionReceipt,
 } from "@/lib/settlement/testnet";
+import { guard, requireState } from "@/lib/settlement/errors";
 import type { Replay } from "@/lib/settlement/replay";
 import { usd } from "../sim/format";
 import { faultMessage } from "../strategy/Checkout";
 import { ControlIcon } from "../strategy/ControlIcon";
 import { px } from "../trade/parts";
-import { useAccount } from "../wallet/Account";
+import { brief, useAccount } from "../wallet/Account";
 import { Progress, show } from "./parts";
 
 type State = {
   at: "idle" | "opening" | "ready" | "signing" | "trying" | "done";
+  /** The connected wallet that holds the copy. Without one it is a throwaway of this tab. */
+  by?: string;
   /** Parts of the copy that are finished, each with its transaction if it had one. */
   made?: (string | undefined)[];
   stage?: SubmitStage;
@@ -35,18 +38,22 @@ const Proof = ({ hash }: { hash: string }) => (
   </a>
 );
 
-/** Runs the plan on Testnet with one signature, against a copy of the market the quotes came from. `floor` is for selling it all at once. Without a plan there is nothing to start, but what has begun goes on. */
+/** Runs the plan on Testnet with one signature, against a copy of the market the quotes came from. A connected wallet signs in its own popup, and a throwaway one signs here. `floor` is for selling it all at once. Without a plan there is nothing to start, but what has begun goes on. */
 export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string }) {
   const { t } = useLanguage(),
-    { tryOut } = useAccount(),
+    { tryOut, account, signer, settlement, trial } = useAccount(),
     [state, setState] = useState<State>({ at: "idle" }),
     replay = useRef<Replay>(undefined),
     stop = useRef<AbortController>(undefined);
   useEffect(() => () => stop.current?.abort(), []);
+  const own = trial || settlement?.rehearsal ? undefined : account,
+    mine = signer === "wallet" ? own?.address : undefined;
+  // The copy sits in a wallet that is no longer connected, so it cannot be signed any more.
+  if (state.at === "ready" && state.by && state.by !== mine) setState({ at: "idle" });
   // Signing is switched off on this server.
   const { at, made = [], stage, receipt, refused, fault } = state;
   // Quotes refresh meanwhile. What is on Testnet is the market as it was when this began.
-  const { exit, floor } = at === "idle" ? { exit: plan, floor: lowest } : state;
+  const { exit, floor, by } = at === "idle" ? { exit: plan, floor: lowest, by: mine } : state;
   if (!tryOut || !exit) return null;
   const { asset, sell, wait } = exit,
     both = !!sell && !!wait,
@@ -59,25 +66,43 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
       tell: (change: (old: State) => Partial<State>) => void,
     ) => Promise<Partial<State>>,
   ) {
-    const mine = (stop.current = new AbortController()),
-      signal = AbortSignal.any([mine.signal, AbortSignal.timeout(90_000)]),
-      base: State = { ...state, exit, floor, made: undefined, stage: undefined, fault: undefined };
+    const own = (stop.current = new AbortController()),
+      // Someone reads the popup before approving it.
+      signal = AbortSignal.any([own.signal, AbortSignal.timeout(by ? 180_000 : 90_000)]),
+      base: State = {
+        ...state,
+        exit,
+        floor,
+        by,
+        made: undefined,
+        stage: undefined,
+        fault: undefined,
+      };
     setState({ ...base, at: during });
     try {
       const next = await work(signal, (change) => {
-        if (!mine.signal.aborted) setState((old) => ({ ...old, ...change(old) }));
+        if (!own.signal.aborted) setState((old) => ({ ...old, ...change(old) }));
       });
-      if (!mine.signal.aborted) setState({ ...base, at: back, ...next });
+      if (!own.signal.aborted) setState({ ...base, at: back, ...next });
     } catch (e) {
-      if (!mine.signal.aborted)
+      if (!own.signal.aborted)
         setState({ ...base, at: back === "done" ? "ready" : back, fault: afterFailure(e).fault });
     }
   }
   const open = () =>
     task("opening", "idle", async (signal, tell) => {
-      replay.current = await (
-        await import("@/lib/settlement/replay")
-      ).openReplay(exit, signal, (hash) => tell((old) => ({ made: [...(old.made ?? []), hash] })));
+      const [{ openReplay }, { currentSigner }] = await Promise.all([
+          import("@/lib/settlement/replay"),
+          import("@/lib/settlement/session"),
+        ]),
+        wallet = by ? await guard(currentSigner, "rejected") : undefined;
+      requireState(wallet?.source === by, "changed");
+      replay.current = await openReplay(
+        exit,
+        signal,
+        (hash) => tell((old) => ({ made: [...(old.made ?? []), hash] })),
+        wallet,
+      );
       return { at: "ready" };
     });
   const sign = () =>
@@ -112,7 +137,9 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
                 )}
               </b>
               <span>
-                {t("Thường 15–30 giây, rồi bạn ký", "Usually 15–30 seconds, then you sign")}
+                {by
+                  ? t("Duyệt trong ví khi popup mở", "Approve it in your wallet when it opens")
+                  : t("Thường 15–30 giây, rồi bạn ký", "Usually 15–30 seconds, then you sign")}
               </span>
             </p>
             <button type="button" className="act" data-quiet="true" onClick={cancel}>
@@ -121,8 +148,18 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
           </div>
           <Progress
             steps={[
-              t("Mở ví thử", "Open a test wallet"),
-              t("Phát hành " + asset + " và USDC thử", "Issue test " + asset + " and USDC"),
+              ...(by
+                ? [
+                    t("Tạo nơi phát hành token thử", "Create the test issuer"),
+                    t(
+                      "Cho ví nhận " + asset + " và USDC thử",
+                      "Let your wallet hold test " + asset + " and USDC",
+                    ),
+                  ]
+                : [
+                    t("Mở ví thử", "Open a test wallet"),
+                    t("Phát hành " + asset + " và USDC thử", "Issue test " + asset + " and USDC"),
+                  ]),
               t(
                 "Đặt " + exit.levels.length + " lệnh mua theo giá Mainnet vừa đọc",
                 "Place " +
@@ -150,10 +187,20 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
                     px(Number(wait!.price))}
             </b>
             <span>
-              {t(
-                "Chạy trên bản sao Testnet của thị trường vừa đọc",
-                "Runs on a Testnet copy of the market just read",
-              )}
+              {by
+                ? t(
+                    "Ví " + brief(by) + " mở hai popup: nhận token thử, rồi ký lệnh",
+                    "Wallet " + brief(by) + " opens twice: to accept test tokens, then to sign",
+                  )
+                : own && own.network !== "testnet"
+                  ? t(
+                      "Ví của bạn không ở Testnet, nên dùng ví thử tạm",
+                      "Your wallet is not on Testnet, so a throwaway one is used",
+                    )
+                  : t(
+                      "Chạy trên bản sao Testnet của thị trường vừa đọc",
+                      "Runs on a Testnet copy of the market just read",
+                    )}
             </span>
           </p>
           <button type="button" className="act" onClick={() => void open()}>
@@ -230,13 +277,25 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
                         ? t("Đã gửi, chờ sổ cái ghi nhận…", "Sent, waiting for the ledger…")
                         : stage === "submitting"
                           ? t("Đang gửi lên Testnet…", "Sending to Testnet…")
-                          : t("Đang ký…", "Signing…")
+                          : by
+                            ? t("Duyệt trong ví…", "Approve it in your wallet…")
+                            : t("Đang ký…", "Signing…")
                       : at === "trying"
-                        ? t("Đang thử bán hết…", "Trying to sell it all…")
-                        : t(
-                            "Ví thử, token thử. Giá xấu hơn mức này thì sổ cái từ chối.",
-                            "Test wallet, test tokens. At a worse price the ledger refuses.",
-                          )}
+                        ? by
+                          ? t(
+                              "Duyệt trong ví để thử bán hết…",
+                              "Approve the full sale in your wallet…",
+                            )
+                          : t("Đang thử bán hết…", "Trying to sell it all…")
+                        : by
+                          ? t(
+                              "Token thử. Giá xấu hơn mức này thì sổ cái từ chối.",
+                              "Test tokens. At a worse price the ledger refuses.",
+                            )
+                          : t(
+                              "Ví thử, token thử. Giá xấu hơn mức này thì sổ cái từ chối.",
+                              "Test wallet, test tokens. At a worse price the ledger refuses.",
+                            )}
                   </span>
                 </p>
                 {floor && !refused && (
@@ -251,7 +310,7 @@ export function ExitSign({ plan, floor: lowest }: { plan?: Exit; floor?: string 
                   </button>
                 )}
                 <button type="button" className="act" disabled={busy} onClick={() => void sign()}>
-                  {t("Ký", "Sign")}
+                  {by ? t("Ký trong ví", "Sign in wallet") : t("Ký", "Sign")}
                 </button>
               </>
             )}
