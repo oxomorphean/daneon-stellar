@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkBlock, checkWords } from "@/lib/canvas/blocks";
-import { between, biggest, hearSale, named, outs, parts, passes, tokensFor, unitIn, type SaleQuotes } from "@/lib/exit/sell";
+import { between, biggest, hearSale, named, outs, parts, passes, split, tokensFor, unitIn, waiting, type SaleQuotes } from "@/lib/exit/sell";
 import { breakingPoints, outcome, resolve, sampleTerms, waysOut } from "@/lib/sim/loan";
 import { tradeInput } from "@/lib/trade/types";
 
@@ -23,6 +23,25 @@ describe("Selling a holding",()=>{
     expect(between(all,90)).toEqual([]);
     // 3 BTC at once: even a twentieth costs too much, so much smaller sales are asked for.
     expect(between(all,.001).map(Number)).toEqual([2.5,10,30,100,250]);
+  });
+  it("counts exactly what one sale leaves behind",()=>{
+    const all=outs(usdy), full=all.at(-1)!;
+    expect(split(full,biggest(all,1))).toEqual({left:"9000",past:"USDC"});
+    expect(split(full)).toEqual({left:"10000",past:"USDC"});
+    expect(split(full,full)).toBeUndefined();
+    expect(split({size:3,sold:3},{size:.003,sold:.003,path:["BTC","XLM","USDC"]})).toEqual({left:"2.997",past:"XLM"});
+  });
+  it("waits as the cheapest seller, for as long as the market really trades",()=>{
+    expect(waiting(9000,1.1496,{ask:1.1533},380)).toMatchObject({price:1.1532,days:28});
+    expect(waiting(9000,1.1496,{ask:1.1533},380).got).toBeCloseTo(10378.8,1);
+    // A lone offer far above the market is no guide, and neither is a book without sellers.
+    expect(waiting(100,1,{ask:3},50)).toEqual({price:1,got:100,days:2});
+    expect(waiting(100,1,{ask:null},50).price).toBe(1);
+    // Never below what a small sale brings right now.
+    expect(waiting(100,1.1533,{ask:1.15331},50).price).toBe(1.1533);
+    expect(waiting(1,1,{ask:null},50).days).toBe(1);
+    expect(waiting(1,1,{ask:null},0).days).toBe(Infinity);
+    expect(waiting(1,1,{ask:null}).days).toBeUndefined();
   });
   it("never takes a missing buyer for a cheap sale",()=>{
     const none=outs({...usdy,rows:[{size:"5",sold:"5",received:null,via:[]}]});

@@ -3,6 +3,7 @@ import { POST } from "@/app/api/canvas/route";
 import { askSchema, assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent } from "@/lib/canvas/blocks";
 import { compose, objects } from "@/lib/canvas/compose";
 import { offline } from "@/components/canvas/Chat";
+import { followUps } from "@/components/canvas/followUps";
 import { scenes, script } from "@/components/canvas/scenes";
 import { parse } from "@/lib/canvas/expr";
 import { composeLocally } from "@/lib/canvas/local";
@@ -10,6 +11,9 @@ import { composeLocally } from "@/lib/canvas/local";
 const loan={id:"loan",type:"loan",title:"Loan",xlm:10000,ltv:40};
 const tool={id:"dca",type:"tool",title:"DCA",inputs:[{key:"weekly",label:"Weekly",value:50,min:5,max:500,unit:"USDC"},{key:"price",label:"Price",value:"xlm_price",min:.01,max:1,unit:"USDC"}],
   outputs:[{label:"Bought",expr:"weekly*26/price",unit:"XLM"}],plot:{x:"price",expr:"weekly*26/price",label:"Bought",unit:"XLM"}};
+
+/** The opening strategy with a hedge. */
+const basket=()=>scenes((_,en)=>en).flatMap(s=>s.blocks).find(b=>b.id==="ex_basket")!;
 
 describe("Formulas from the model",()=>{
   const run=(source:string,env={a:2,b:3})=>parse(source,new Set(["a","b"]))(env);
@@ -84,7 +88,7 @@ describe("Composing with DeepSeek",()=>{
   afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 
   it("passes an adopted opening strategy and anonymised positions to an edit",async()=>{
-    const block=scenes((_,en)=>en)[0].blocks[0];
+    const block=basket();
     const input=askSchema.parse({...ask,text:"Halve this hedge",blocks:[block],positions:[{kind:"debt",coin:"USDC",amount:"2.5"}],ran:[{id:block.id,done:1,total:7}]});
     const {sent}=await run(input,lines({say:"Adjust the hedge."},{put:block}));
     const text=sent(0).messages.at(-1)!.content;
@@ -132,7 +136,7 @@ describe("Composing with DeepSeek",()=>{
     expect(out.filter(e=>e.type==="put")).toMatchObject([{block:{asset:"USTRY",amount:50_000}}]);
   });
   it("knows a sample from the person's own work",async()=>{
-    const block=scenes((_,en)=>en)[0].blocks[0], input=askSchema.parse({...ask,text:"Compare exits",blocks:[block],sample:true});
+    const block=basket(), input=askSchema.parse({...ask,text:"Compare exits",blocks:[block],sample:true});
     const {out,sent}=await run(input,lines({say:"Here."},{put:block},{put:loan}));
     expect(sent(0).messages.at(-1)!.content).toContain("SAMPLE");
     expect(out.flatMap(e=>e.type==="put" ? [e.block.id] : [])).toEqual(["loan"]);
@@ -184,12 +188,27 @@ describe("Composing with DeepSeek",()=>{
 });
 
 describe("The opening",()=>{
+  it("leads with the exit, then the strategy that can be signed",()=>expect(scenes((_,en)=>en).map(s=>s.blocks[0].id)).toEqual(["ex_exit","ex_cover","ex_basket"]));
   it("suggests only what works without a model",()=>{
     for (const pair of offline) pair.forEach((words,i)=>expect(composeLocally(words,i===0),words).toBeDefined());
   });
+  it("shows one block first and the rest only when asked",()=>{
+    const [exit]=scenes((_,en)=>en), last=(...asked:number[])=>script(exit,asked).at(-1)!;
+    expect(last().shown).toEqual(["ex_exit"]);expect(last(0).patch.ex_exit).toEqual({rest:true});
+    expect(last(0,1).patch.ex_exit).toMatchObject({rest:true,amount:1000});expect(last(2,0).shown).toEqual(["ex_exit","ex_peers"]);
+  });
+  it("suggests the next sentence once, and only what fits the board",()=>{
+    const en=(_:string,words:string)=>words, exit=checkBlock({id:"out",type:"exit",title:"Exit",asset:"USDY",amount:10,limit:1});
+    const [rest,peers]=followUps([exit],[],en);
+    expect([rest,peers]).toEqual(["What about the part that does not sell?","Compare exit cost with USTRY and CETES"]);
+    expect(followUps([exit],[rest],en)).toEqual([peers]);
+    expect(followUps([],[],en)).toEqual([]);
+    const fallen=(shock:number)=>followUps([checkBlock({...basket(),shock})],[],en)[1];
+    expect([fallen(0),fallen(-30)]).toEqual(["What if the market falls 30%?","What if the market rises 20%?"]);
+  });
   it("keeps every example valid from its first figure to its last",()=>{
     for (const say of [(vi:string)=>vi,(_:string,en:string)=>en]) for (const scene of scenes(say))
-      for (const frame of script(scene)) for (const patch of [frame.patch,frame.edited??{}]) for (const [id,value] of Object.entries(patch))
+      for (const frame of script(scene,scene.acts.map((_,i)=>i))) for (const patch of [frame.patch,frame.edited??{}]) for (const [id,value] of Object.entries(patch))
         expect(()=>checkBlock({...scene.blocks.find(b=>b.id===id),...value}),scene.name+id).not.toThrow();
   });
 });

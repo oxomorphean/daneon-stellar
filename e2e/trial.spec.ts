@@ -41,3 +41,26 @@ test("signs a whole strategy and closes the loan with a throwaway wallet",async(
   console.log("Testnet repay",hash);
   await expect(async()=>expect((await horizon("/transactions/"+hash)).successful).toBe(true)).toPass({timeout:15_000});
 });
+
+test("signs an exit from USDY, and the ledger refuses the same sale in one go",async({page})=>{
+  test.setTimeout(150_000);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Thoát USDY",exact:true}).click();
+  await page.locator(".canvas-live").click();
+  await page.getByRole("group",{name:"Thử tiếp"}).getByRole("button",{name:"Phần còn lại thì sao?"}).click();
+  const row=page.getByRole("region",{name:"Ký trên Testnet"}), sign=row.getByRole("button",{name:"Ký",exact:true}), hashOf=async(at:number)=>(await row.getByRole("link").nth(at).getAttribute("href"))!.split("/").pop()!;
+  await row.getByRole("button",{name:"Ký thật trên Testnet"}).click({timeout:45_000});
+  await expect(sign).toBeEnabled({timeout:80_000});
+  await row.getByRole("button",{name:"Thử bán hết một lần"}).click();
+  await expect(row).toContainText("sổ cái từ chối",{timeout:45_000});
+  await sign.click();
+  await expect(row).toContainText("Xong, một giao dịch",{timeout:45_000});
+  const refused=await hashOf(0), hash=await hashOf(1);
+  console.log("Testnet exit",hash,"refused",refused);
+  await expect(async()=>{
+    const [good,bad]=await Promise.all([horizon("/transactions/"+hash),horizon("/transactions/"+refused)]);
+    expect(good).toMatchObject({successful:true,operation_count:2});
+    expect(good.signatures).toHaveLength(1);
+    expect(bad.successful).toBe(false);
+  }).toPass({timeout:20_000});
+});

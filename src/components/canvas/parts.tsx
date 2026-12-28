@@ -1,4 +1,5 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useLanguage } from "@/lib/language";
 
 const grouped=new Intl.NumberFormat("en-US",{maximumFractionDigits:0}), cents=new Intl.NumberFormat("en-US",{maximumFractionDigits:2}), fine=new Intl.NumberFormat("en-US",{maximumSignificantDigits:4});
 /** Enough digits to read, never a rounded zero. */
@@ -60,4 +61,10 @@ export function Curve({points,label,x,y,axis=y,at,pick,zero}:{points:Point[];lab
     </div>
     <figcaption><span>{x(left)}</span><span>{x(right)}</span></figcaption>
   </figure>;
+}
+
+/** Everything past the answer itself. It opens on request, so a block starts with one thing to look at. */
+export function Fold({open:first=false,children}:{open?:boolean;children:ReactNode}) {
+  const {t}=useLanguage(), [open,setOpen]=useState(first);
+  return <div className="fold"><button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open ? t("Thu gọn","Less") : t("Chi tiết","Details")}</button>{open && children}</div>;
 }

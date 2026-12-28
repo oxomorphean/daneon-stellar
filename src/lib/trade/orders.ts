@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createOffers } from "../settlement/offers";
-import { tokens } from "./tokens";
+import { units } from "../payments/amount";
+import { tokens, type Token } from "./tokens";
 
 /** Resting limit orders. The demo keeps them in this browser. A backend can replace this with Stellar offers. */
 const order=z.strictObject({id:z.string().max(40),at:z.int().positive(),side:z.enum(["buy","sell"]),asset:z.enum(tokens),pay:z.enum(["USDC","XLM"]),
@@ -34,6 +35,11 @@ export const demoOffers:OfferService={
 };
 /** A buy waits below the market and a sale above it. */
 export const reached=(o:Pick<LimitOrder,"side"|"price">,market:number)=>o.side==="buy" ? market<=o.price : market>=o.price;
+/** Tokens promised to sell orders that still wait. As on Stellar, they cannot be sold twice. */
+export const promised=(orders:LimitOrder[],asset:Token,price:(pay:LimitOrder["pay"])=>number|undefined)=>orders.reduce((sum,o)=>{
+  const now=price(o.pay);
+  return o.side==="sell" && o.asset===asset && !(now && reached(o,now)) ? sum+units(o.amount) : sum;
+},0n);
 export const noOrders=()=>none;
 
 export const testnetOffers=createOffers(MAX_ORDERS);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { fresh, known, other, positive, type Live } from "../market/types";
-import { isToken } from "../trade/tokens";
+import { isToken, listed, type Token } from "../trade/tokens";
 import { decimal, MAX_AMOUNT, SCALE, units } from "../payments/amount";
 import { compile, tranches, type Drawing, type FlowNode, type QuotedValue } from "../strategy/compiler";
 import { checkPlan, MAX_STEPS, planSchema, type Plan } from "../strategy/schema";
@@ -44,7 +44,9 @@ const runSchema = z.strictObject({
 });
 export type StrategyRunRecord = z.infer<typeof runSchema>;
 export type Inventory = Map<string,bigint>;
-export type DemoBook = { runs:StrategyRunRecord[]; inventory:Inventory };
+/** Tokens the person added to the 1,000 USDC the wallet opens with. */
+export type Added = Partial<Record<Token,string>>;
+export type DemoBook = { runs:StrategyRunRecord[]; inventory:Inventory; added?:Added };
 /** One Stellar route quote for a single swap between any two listed tokens. */
 export type Fill = { from:string; to:string; amount:string; received:string; at:number };
 export type DemoInput = { plan:Plan; market:boolean; drawing:Drawing; live?:Live; fill?:Fill; revisionOf?:string };
@@ -63,8 +65,14 @@ export function deriveStrategyRunStatus(run:StrategyRunRecord) {
   return run.closed ? "closed" : "in_progress";
 }
 
-export function newBook():DemoBook {
-  return { runs:[], inventory:new Map([["wallet/USDC",INITIAL_USDC]]) };
+export function newBook(added?:Added):DemoBook {
+  return { runs:[], inventory:new Map([["wallet/USDC",INITIAL_USDC],...Object.entries(added??{}).map(([asset,amount]):[string,bigint]=>["wallet/"+asset,units(amount!)])]), ...(added && {added}) };
+}
+/** Puts a holding in the demo wallet, so that selling it can be tried. It counts as there from the start, before any run. */
+export function addToBook(book:DemoBook,asset:Token,amount:bigint):DemoBook {
+  if (asset==="USDC" || amount<=0n) throw new DemoError("funds");
+  const added={...book.added,[asset]:decimal(units(book.added?.[asset]??"0",true)+amount)};
+  return readBook(encodeBook({...book,added}));
 }
 
 export function balance(inventory:Inventory, asset:string, bucket:DemoAccount="wallet") {
@@ -238,7 +246,7 @@ function replayRun(inventory:Inventory,run:StrategyRunRecord,frames?:ReceiptFram
 export function reviewDemoRun(book:DemoBook,id:string) {
   const index=book.runs.findIndex(run=>run.id===id);
   if (index<0) return;
-  let {inventory}=newBook();
+  let {inventory}=newBook(book.added);
   for (let i=0;i<index;i++) inventory=replayRun(inventory,book.runs[i]).inventory;
   const run=book.runs[index],frames:ReceiptFrame[]=[];
   const {drawing}=replayRun(inventory,run,frames);
@@ -247,14 +255,15 @@ export function reviewDemoRun(book:DemoBook,id:string) {
 export type DemoReview=NonNullable<ReturnType<typeof reviewDemoRun>>;
 
 // The persisted source of truth is a bounded journal. Never trust a stored
-// balance, progress counter or model-generated delta. Replay from 1,000 USDC.
-const journal=z.strictObject({version:z.literal(1), runs:z.array(runSchema).max(MAX_STRATEGY_RUNS)});
+// balance, progress counter or model-generated delta. Replay from 1,000 USDC
+// and whatever the person added.
+const journal=z.strictObject({version:z.literal(1), added:z.partialRecord(z.enum(listed),positive).optional(), runs:z.array(runSchema).max(MAX_STRATEGY_RUNS)});
 export function readBook(raw:string|null):DemoBook {
   if (raw===null) return newBook();
   try {
     if (raw.length>1_000_000) throw new DemoError("corrupt");
-    const {runs}=journal.parse(JSON.parse(raw));
-    let {inventory}=newBook();
+    const {runs,added}=journal.parse(JSON.parse(raw));
+    let {inventory}=newBook(added);
     const seen=new Set<string>();
     for (const [i,run] of runs.entries()) {
       if (seen.has(run.id) || (i<runs.length-1 && deriveStrategyRunStatus(run)==="in_progress"))
@@ -263,14 +272,14 @@ export function readBook(raw:string|null):DemoBook {
       run.plan=checkPlan(run.plan);
       inventory=replayRun(inventory,run).inventory;
     }
-    return {runs,inventory};
+    return {runs,inventory,...(added && {added})};
   } catch {
     throw new DemoError("corrupt");
   }
 }
 
 export function encodeBook(book:DemoBook) {
-  return JSON.stringify({version:1,runs:book.runs});
+  return JSON.stringify({version:1,...(book.added && {added:book.added}),runs:book.runs});
 }
 
 export function closeRun(book:DemoBook):DemoBook {
@@ -306,5 +315,5 @@ export function settleDemoStep(book:DemoBook,input:DemoInput,stepId:number,mode:
   if (!node || node.issue || node.source!==proposed.source || node.asset!==proposed.asset ||
     JSON.stringify(step.changes)!==JSON.stringify(settlement(node))) throw new DemoError("different",stepId);
   const inventory=bookStep(book.inventory,plan,node,step);
-  return {inventory,runs:[...(run ? book.runs.slice(0,-1) : book.runs),record]};
+  return {...book,inventory,runs:[...(run ? book.runs.slice(0,-1) : book.runs),record]};
 }

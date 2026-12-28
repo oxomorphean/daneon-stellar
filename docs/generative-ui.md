@@ -16,7 +16,7 @@ The model never writes HTML, code, prices or transactions. It returns typed bloc
 | --- | --- |
 | `strategy` | A diagram of up to nine linked steps, with profit and loss, health, liquidation prices, shocks and signing |
 | `loan` | One Blend loan under a price move, and the ways to rescue it |
-| `exit`, `compare` | How much of a token can be sold inside a loss limit, for one token or several |
+| `exit`, `compare` | How much of a token can be sold inside a loss limit, for one token or several. `exit` also plans the part that does not fit, once asked |
 | `token`, `market`, `price` | Candles or order book, a ranked table, price history |
 | `swap`, `plan` | An order ticket and a payment plan, both ready to sign |
 | `rates`, `wallet` | Blend rates, and a read-only look at a public address |

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { readBook } from "@/lib/demo/ledger";
-import { readSnapshot, subscribeDemo } from "@/lib/demo/storage";
+import { addToBook, DemoError, readBook } from "@/lib/demo/ledger";
+import { readSnapshot, serializeDemoWrite, subscribeDemo } from "@/lib/demo/storage";
+import type { Token } from "@/lib/trade/tokens";
 import { demoOffers, noOrders, testnetOffers } from "@/lib/trade/orders";
 import { useAccount } from "../wallet/Account";
 
@@ -9,6 +10,12 @@ const server=()=>undefined;
 export function useBook() {
   const raw=useSyncExternalStore(subscribeDemo,readSnapshot,server);
   return useMemo(()=>{ if (raw===undefined || typeof raw==="symbol") return; try { return readBook(raw); } catch { return; } },[raw]);
+}
+/** Puts a holding in the demo wallet, so selling it can be tried. */
+export async function addToDemo(asset:Token,amount:bigint) {
+  const raw=readSnapshot();
+  if (typeof raw==="symbol") throw new DemoError("storage");
+  await serializeDemoWrite(raw,async commit=>commit(addToBook(readBook(raw),asset,amount)));
 }
 /** Orders of whichever wallet signs. `real` ones rest on Stellar Testnet. */
 export function useOrders() {

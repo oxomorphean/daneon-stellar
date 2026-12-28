@@ -1,0 +1,181 @@
+{
+ "at": "2026-12-27T15:30:06.953Z",
+ "sizes": [
+  1000,
+  10000,
+  100000
+ ],
+ "rows": [
+  {
+   "token": "XRF",
+   "group": "defi",
+   "loss": [
+    78.242,
+    97.318,
+    98.134
+   ]
+  },
+  {
+   "token": "USDGLO",
+   "group": "stable",
+   "loss": [
+    49.543,
+    90.832,
+    99.002
+   ]
+  },
+  {
+   "token": "BLND",
+   "group": "defi",
+   "loss": [
+    37.986,
+    79.101,
+    97.092
+   ]
+  },
+  {
+   "token": "USDY",
+   "group": "yield",
+   "loss": [
+    0.017,
+    77.477,
+    97.742
+   ]
+  },
+  {
+   "token": "USDZ",
+   "group": "stable",
+   "loss": [
+    5.51,
+    35.759,
+    84.709
+   ]
+  },
+  {
+   "token": "ETH",
+   "group": "major",
+   "loss": [
+    3.832,
+    28.479,
+    79.961
+   ]
+  },
+  {
+   "token": "yBTC",
+   "group": "major",
+   "loss": [
+    2.477,
+    20.084,
+    96.271
+   ]
+  },
+  {
+   "token": "VELO",
+   "group": "defi",
+   "loss": [
+    1.299,
+    19.012,
+    70.154
+   ]
+  },
+  {
+   "token": "BTC",
+   "group": "major",
+   "loss": [
+    2.218,
+    13.9,
+    69.888
+   ]
+  },
+  {
+   "token": "SHX",
+   "group": "defi",
+   "loss": [
+    0.481,
+    4.339,
+    30.883
+   ]
+  },
+  {
+   "token": "AQUA",
+   "group": "defi",
+   "loss": [
+    0.454,
+    0.561,
+    1.51
+   ]
+  },
+  {
+   "token": "yXLM",
+   "group": "defi",
+   "loss": [
+    0.047,
+    0.138,
+    0.704
+   ]
+  },
+  {
+   "token": "XLM",
+   "group": "major",
+   "loss": [
+    0.048,
+    0.135,
+    0.565
+   ]
+  },
+  {
+   "token": "EURC",
+   "group": "stable",
+   "loss": [
+    0,
+    0.054,
+    36.084
+   ]
+  },
+  {
+   "token": "yUSDC",
+   "group": "stable",
+   "loss": [
+    0,
+    0.028,
+    0.168
+   ]
+  },
+  {
+   "token": "TESOURO",
+   "group": "yield",
+   "loss": [
+    0,
+    0.025,
+    44.888
+   ]
+  },
+  {
+   "token": "CETES",
+   "group": "yield",
+   "loss": [
+    0,
+    0.024,
+    0.075
+   ]
+  },
+  {
+   "token": "PYUSD",
+   "group": "stable",
+   "loss": [
+    0,
+    0.017,
+    4.122
+   ]
+  },
+  {
+   "token": "USTRY",
+   "group": "yield",
+   "loss": [
+    0,
+    0.012,
+    0.061
+   ]
+  }
+ ]
+}

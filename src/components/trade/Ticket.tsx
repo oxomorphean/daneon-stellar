@@ -4,22 +4,23 @@ import { localizedError } from "@/lib/localized-error";
 import { balance } from "@/lib/demo/ledger";
 import { decimal, formatted, SCALE, units } from "@/lib/payments/amount";
 import type { Token } from "@/lib/trade/tokens";
-import { useBook } from "./useBook";
+import { promised } from "@/lib/trade/orders";
+import { addToDemo, useBook, useOrders } from "./useBook";
 import { Pills, px } from "./parts";
 import { Review, type Draft } from "./Review";
 import { useFeed } from "./useFeed";
 import { useAccount } from "../wallet/Account";
 
-export type Order={side:"buy"|"sell";pay:"USDC"|"XLM";amount:string};
+export type Order={side:"buy"|"sell";pay:"USDC"|"XLM";amount:string;/** Opens as a limit order at this price. */price?:number};
 const read=(v:string)=>{ try { return units(v); } catch { return 0n; } };
 const shown=(n:bigint)=>formatted(n>=SCALE*1000n ? n/SCALE*SCALE : n);
 
 export function Ticket({asset,order,change,market,portfolio}:{asset:Token;order:Order;change:(patch:Partial<Order>)=>void;/** Price of the token now, in the asset it is paid with. */market?:number;portfolio?:()=>void}) {
-  const {t,locale}=useLanguage(), {side,amount}=order, pay=asset==="XLM" ? "USDC" : order.pay, book=useBook();
-  const [mode,setMode]=useState<"market"|"limit">("market"), [price,setPrice]=useState(""), [slip,setSlip]=useState(.5), [draft,setDraft]=useState<Draft>(), {signer,balances,settlement}=useAccount();
+  const {t,locale}=useLanguage(), {side,amount}=order, pay=asset==="XLM" ? "USDC" : order.pay, book=useBook(), {orders}=useOrders();
+  const [mode,setMode]=useState<"market"|"limit">(order.price ? "limit" : "market"), [price,setPrice]=useState(order.price ? String(order.price) : ""), [failed,setFailed]=useState(false), [slip,setSlip]=useState(.5), [draft,setDraft]=useState<Draft>(), {signer,balances,settlement}=useAccount();
   const from:Token=side==="buy" ? pay : asset, to:Token=side==="buy" ? asset : pay, size=read(amount), limit=mode==="limit", real=signer==="wallet" && (!limit || asset==="XLM" && !settlement?.rehearsal);
   // Undefined when the connected wallet has not told us. The service checks it again before signing.
-  const have=real ? balances && read(balances[from]??"0") : book ? balance(book.inventory,from) : 0n, short=(real || !!book) && have!==undefined && size>have;
+  const held=side==="sell" && !real ? promised(orders,asset,p=>p===pay ? market : undefined) : 0n, kept=book ? balance(book.inventory,from)-held : 0n, have=real ? balances && read(balances[from]??"0") : kept>0n ? kept : 0n, short=(real || !!book) && have!==undefined && size>have;
   // The price in the box is the price that gets signed: at most seven decimals, never a hidden longer one.
   const wanted=limit ? Number(Number(price || (market ? px(market).replaceAll(",","") : 0)).toFixed(asset==="XLM" ? 7 : 12)) : 0;
   const feed=useFeed<"quote">(!limit && size ? {kind:"quote",from,to,amount:decimal(size)} : null,25_000,350), quote=feed.data;
@@ -46,7 +47,9 @@ export function Ticket({asset,order,change,market,portfolio}:{asset:Token;order:
     {feed.error && !limit && <p className="review-alert" role="alert">{localizedError(feed.error,locale)} <button type="button" className="link" onClick={feed.retry}>{t("Thử lại","Try again")}</button></p>}
     {none && <p className="review-alert" role="alert">{t("Không có đường đổi cho cỡ lệnh này.","No route for this size.")}</p>}
     {wrong && <p className="review-alert">{t("Giá này khớp được ngay. Dùng lệnh Thị trường sẽ rõ giá hơn.","This price would fill now. A market order shows the exact price.")}</p>}
-    <button type="button" className="act" disabled={!got || short || wrong || !book} onClick={review}>{short ? (real ? t("Ví không đủ ","Not enough ") : t("Ví demo không đủ ","Not enough "))+from : limit ? t("Xem lại lệnh chờ","Review order") : side==="buy" ? t("Mua ","Buy ")+asset : t("Bán ","Sell ")+asset}</button>
+    {short && !real && side==="sell" ? <button type="button" className="act" onClick={()=>{setFailed(false);addToDemo(asset,size-kept).catch(()=>setFailed(true));}}>{t("Thêm ","Add ")+shown(size-have!)+" "+asset+t(" vào ví demo"," to the demo wallet")}</button> :
+    <button type="button" className="act" disabled={!got || short || wrong || !book} onClick={review}>{short ? (real ? t("Ví không đủ ","Not enough ") : t("Ví demo không đủ ","Not enough "))+from : limit ? t("Xem lại lệnh chờ","Review order") : side==="buy" ? t("Mua ","Buy ")+asset : t("Bán ","Sell ")+asset}</button>}
+    {failed && <p className="review-alert" role="alert">{t("Chưa ghi được vào ví demo. Thử lại.","The demo wallet could not be saved. Try again.")}</p>}
     {limit && signer==="wallet" && <p className="note">{real ? t("Lệnh nằm trên sổ lệnh Testnet, giá ở đó khác giá thị trường.","The order rests on the Testnet book, where prices differ from the market.") : t("Testnet chỉ có XLM/USDC. Lệnh này ghi vào ví demo.","Testnet only has XLM/USDC. This order goes to the demo wallet.")}</p>}
     {draft && <Review draft={draft} close={()=>setDraft(undefined)} opened={portfolio}/>}
   </div>;

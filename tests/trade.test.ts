@@ -5,8 +5,8 @@ import { balance, DemoError, encodeBook, fillInput, newBook, readBook, settleDem
 import { HOUR } from "@/lib/market/types";
 import { units } from "@/lib/payments/amount";
 import { checkPlan } from "@/lib/strategy/schema";
-import { reached } from "@/lib/trade/orders";
-import { gather, join, levels, middle, summarize, type Bar } from "@/lib/trade/server";
+import { promised, reached } from "@/lib/trade/orders";
+import { drift, gather, getRest, join, levels, middle, perDay, summarize, type Bar } from "@/lib/trade/server";
 import { findToken, listed, TOKENS } from "@/lib/trade/tokens";
 import { checkAnswer, tradeInput } from "@/lib/trade/types";
 import { px, signed } from "@/components/trade/parts";
@@ -140,6 +140,47 @@ describe("Pages and AI blocks",()=>{
     expect([49325.312,1.06732,.11592,.000189878].map(px)).toEqual(["49,325.31","1.0673","0.1159","0.0001899"]);
     expect(px(undefined)).toBe("—");
     expect(signed(-2.5)).toBe("−2.50%");
+  });
+});
+
+describe("What one sale leaves behind",()=>{
+  const DAY=24*HOUR, day=(at:number,price:number,base:number):Bar=>({...bar(0,price,base),at:start+at*DAY});
+  afterEach(()=>vi.unstubAllGlobals());
+  it("averages thirty full days, quiet ones and both markets included",()=>{
+    const xlm=[day(-40,.1,1),day(-1,.1,1),day(0,.1,1)];
+    expect(perDay([day(-1,1,300),day(-31,1,9000),day(0,1,9000)],[day(-2,10,300)],xlm,start+HOUR)).toBeCloseTo((300+300*10*.1)/30,6);
+    expect(perDay([],[],xlm,start)).toBe(0);
+  });
+  it("reads a slow price from the middle of two weeks, so one odd fill does not set it",()=>{
+    const rows=Array.from({length:91},(_,i)=>[start+(i-90)*DAY,i===0 || i===90 ? 9 : 1+i/1000] as const);
+    expect(drift(rows,start+HOUR)).toBeCloseTo((1.087/1.004-1)*100,1);
+    expect(drift(rows.slice(60),start+HOUR)).toBeNull();
+  });
+  it("holds back tokens promised to orders that still wait",()=>{
+    const o=(side:"buy"|"sell",amount:string,price:number,asset:"USDY"|"AQUA"="USDY")=>({id:"x",at:1,side,asset,pay:"USDC" as const,amount,price});
+    const all=[o("sell","8500",1.2),o("sell","100",1.1),o("buy","50",1),o("sell","7",1,"AQUA")];
+    expect(promised(all,"USDY",()=>1.15)).toBe(units("8500"));
+    expect(promised(all,"USDY",()=>undefined)).toBe(units("8600"));
+  });
+  const asset=(code:string)=>code==="XLM" ? {asset_type:"native"} : {asset_type:"credit_alphanum12",asset_code:code,asset_issuer:TOKENS[code as "USDC"].issuer};
+  const side=(prefix:string,code:string)=>Object.fromEntries(Object.entries(asset(code)).map(([k,v])=>[prefix+"_"+k,v]));
+  const row=(from:string,to:string,give:string,get:string,...via:string[])=>({...side("source",from),source_amount:give,...side("destination",to),destination_amount:get,path:via.map(asset)});
+  const horizon=(first:object[],next:Record<string,object[]>)=>vi.stubGlobal("fetch",vi.fn(async(url:string)=>{
+    const u=new URL(url), from=u.searchParams.get("source_asset_code")??"XLM";
+    if (u.pathname==="/order_book") return Response.json({bids:[],asks:[{price:"1.1533",amount:"7"},{price:"1.16",amount:"9"}]});
+    return Response.json({_embedded:{records:from==="USDY" ? first : next[from]??[]}});
+  }));
+  it("goes round the buyers the first sale used up",async()=>{
+    // The best way to XLM runs through USDC, the market that is already empty. Only direct first hops count.
+    horizon([row("USDY","XLM","8000.0000000","19000","USDC"),row("USDY","XLM","8000.0000000","4500"),row("USDY","PYUSD","8000.0000000","11")],
+      {XLM:[row("XLM","USDC","4500.0000000","520")],PYUSD:[row("PYUSD","USDC","11.0000000","10.9")]});
+    expect(await getRest("USDY","8000","USDC")).toMatchObject({ask:1.1533,detour:{received:"520",path:["USDY","XLM","USDC"]}});
+  });
+  it("says when there is no other route, and never when the source did not answer",async()=>{
+    horizon([row("USDY","XLM","8001.0000000","19000","USDC")],{});
+    expect((await getRest("USDY","8001","USDC")).detour).toBeNull();
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response("",{status:500})));
+    await expect(getRest("USDY","8002","USDC")).rejects.toThrow("temporarily unavailable");
   });
 });
 

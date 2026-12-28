@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  balance, closeRun, currentRun, DemoError, deriveStrategyRunStatus, encodeBook, INITIAL_USDC,
+  addToBook, balance, closeRun, fillInput, reviewDemoRun, currentRun, DemoError, deriveStrategyRunStatus, encodeBook, INITIAL_USDC,
   matchesDemoPlan, MAX_STRATEGY_RUNS, newBook, pinDemoPlan, readBook, reconcilesReceipt, settleDemoStep,
   type DemoBook, type DemoInput,
 } from "@/lib/demo/ledger";
@@ -11,7 +11,7 @@ import { MAX_AGE } from "@/lib/market/types";
 import { units } from "@/lib/payments/amount";
 import { compile } from "@/lib/strategy/compiler";
 import { parseOffline } from "@/lib/strategy/offline";
-import type { Plan } from "@/lib/strategy/schema";
+import { checkPlan, type Plan } from "@/lib/strategy/schema";
 import { examplePlan, examples, hour, initial, liveData, plan, step } from "./market-fixtures";
 
 const manual=(plan:Plan=initial):DemoInput=>({plan,market:false,drawing:compile(plan)});
@@ -256,10 +256,24 @@ describe("Stellar paper wallet",()=>{
     expect(balance(full.inventory,"USDC")).toBe(INITIAL_USDC-units(String(MAX_STRATEGY_RUNS)));
   });
 
+  it("lets a holding be added without touching what already ran",()=>{
+    const ran=first(), once=addToBook(ran,"USDY",units("8500")), twice=addToBook(once,"USDY",units("1500.5"));
+    expect(balance(twice.inventory,"USDY")).toBe(units("10000.5"));
+    expect(balance(twice.inventory,"USDC")).toBe(balance(ran.inventory,"USDC"));
+    expect(twice.runs).toEqual(ran.runs);
+    expect(readBook(encodeBook(twice))).toEqual(twice);
+    expect(balance(reviewDemoRun(twice,ran.runs[0].id)!.frames[0].before,"USDY")).toBe(units("10000.5"));
+    // The next step must carry the holding along.
+    const next=settleDemoStep(closeRun(twice),fillInput(checkPlan({capital:"1000",asset:"USDY",steps:[{parent:0,kind:"swap",size:"100%",target:"USDC",rate:"",term:""}],widgets:[]}),{from:"USDY",to:"USDC",amount:"1000",received:"1149",at:hour}),1,"batch",hour);
+    expect(balance(readBook(encodeBook(next)).inventory,"USDY")).toBe(units("9000.5"));
+    expect(()=>addToBook(ran,"USDC",1n)).toThrow("funds");
+    expect(()=>addToBook(ran,"USDY",0n)).toThrow("funds");
+  });
+
   it("rejects malformed journals and forged or duplicated receipts",()=>{
     expect(readBook(null)).toEqual(newBook());
     const a=first(),b=JSON.parse(encodeBook(a)),r=b.runs[0],s=r.steps[0];
-    const invalid=["","invalid",JSON.stringify({...b,version:2}),JSON.stringify({...b,wallet:1e9}),
+    const invalid=["","invalid",JSON.stringify({...b,added:{DOGE:"5"}}),JSON.stringify({...b,added:{USDC:"5"}}),JSON.stringify({...b,added:{USDY:"-5"}}),JSON.stringify({...b,version:2}),JSON.stringify({...b,wallet:1e9}),
       JSON.stringify({...b,runs:[r,r]}),JSON.stringify({...b,runs:[{...r,steps:[s,s]}]})];
     for (const modified of [{...s,input:"0"},{...s,output:"600"},{...s,stepId:2},{...s,changes:[]},
       {...s,changes:[s.changes[1],s.changes[0]]},{...s,changes:[{...s.changes[0],amount:"-1"},s.changes[1]]}])

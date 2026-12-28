@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | Canvas, model output, refused requests | [canvas](../tests/canvas.test.ts), [quota](../tests/quota.test.ts) | [canvas](../e2e/canvas.spec.ts), with fixed answers in place of DeepSeek |
 | Strategy graph, liquidation prices, runs | [desk](../tests/desk.test.ts), [execute](../tests/execute.test.ts) | [canvas](../e2e/canvas.spec.ts) |
+| An exit signed against a copied market | [exit sign](../tests/exit-sign.test.ts) | [canvas](../e2e/canvas.spec.ts), and for real in [trial](../e2e/trial.spec.ts) |
 | Loans and ways out, selling a token | [sim](../tests/sim.test.ts), [sell](../tests/sell.test.ts) | [canvas](../e2e/canvas.spec.ts) |
 | Prices, order book, tickets, limit orders | [trade](../tests/trade.test.ts), [sources](../tests/market-sources.test.ts) | [trade](../e2e/trade.spec.ts) |
 | Payment plans and the demo wallet | [strategy](../tests/strategy.test.ts), [demo](../tests/demo.test.ts), [forecast](../tests/forecast.test.ts) | [plan](../e2e/plan.spec.ts) |
@@ -16,7 +17,7 @@
 
 The browser tests check widths from 320 to 1440 px.
 
-Two suites sign real Testnet transactions, and run only with `LIVE_STELLAR_TESTNET=1`: [trial](../e2e/trial.spec.ts) uses the throwaway wallet, and [settle](../e2e/settle.spec.ts) covers swaps, a limit order, a hedge, a declined signature and a lost result. Their transactions are in the [README](../README.md#proof-on-testnet) and the [backend notes](backend-status.md).
+Two suites sign real Testnet transactions, and run only with `LIVE_STELLAR_TESTNET=1`: [trial](../e2e/trial.spec.ts) uses throwaway wallets for a hedge and for an exit the ledger first refuses, and [settle](../e2e/settle.spec.ts) covers swaps, a limit order, a hedge, a declined signature and a lost result. Their transactions are in the [README](../README.md#proof-on-testnet) and the [backend notes](backend-status.md).
 
 ## Limits
 

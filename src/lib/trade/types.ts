@@ -16,6 +16,10 @@ export const tradeInput=z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("quote"),from:token,to:token,amount:positive.transform(v=>decimal(units(v)))}).refine(v=>v.from!==v.to),
   z.strictObject({kind:z.literal("series"),assets:z.array(base).min(1).max(4).refine(a=>new Set(a).size===a.length),days:z.union([z.literal(30),z.literal(60),z.literal(90),z.literal(180)])}),
   z.strictObject({kind:z.literal("earn")}),
+  /** What can be done with tokens that do not fit in one sale. `past` is the first token on the route that sale took. */
+  z.strictObject({kind:z.literal("rest"),asset:base,amount:positive.transform(v=>decimal(units(v))),past:z.string().regex(/^[A-Za-z0-9]{1,12}$/)}),
+  /** How busy its market has been. A slow read of its own, so nothing else waits for it. */
+  z.strictObject({kind:z.literal("pace"),asset:base}),
   /** Selling a token for USDC at several sizes, counted in the token or in what it is worth. */
   z.strictObject({kind:z.literal("exit"),asset:base,unit:z.enum(["token","USDC"]),sizes:z.array(positive.transform(v=>decimal(units(v)))).min(1).max(6).refine(s=>new Set(s).size===s.length)}),
 ]);
@@ -51,9 +55,20 @@ const exit=z.strictObject({at,asset:base,
   rate:rate.nullable(),
   rows:z.array(z.strictObject({size:positive,sold:positive,received:positive.nullable(),via:z.array(z.string().max(12)).max(6)})).max(6)});
 
-export const answers={board,candles,book,quote:quoted,series,earn,exit};
+const rest=z.strictObject({at,asset:base,
+  /** The cheapest offer to sell it for USDC now. */
+  ask:rate.nullable(),
+  /** All of it through another token, away from the buyers the first sale used up. */
+  detour:z.strictObject({received:positive,path:z.array(z.string().max(12)).min(2).max(9)}).nullable()});
+const pace=z.strictObject({at,asset:base,
+  /** USDC traded per day against USDC and XLM, averaged over 30 full days. */
+  daily:size,
+  /** Price change over 90 days, in percent. Null for a market too young or too quiet. */
+  trend:z.number().nullable()});
+
+export const answers={board,candles,book,quote:quoted,series,earn,exit,rest,pace};
 export type Answer<K extends Kind>=z.infer<typeof answers[K]>;
-const ages:Record<Kind,number>={board:1_800_000,candles:300_000,book:90_000,quote:60_000,series:7_200_000,earn:180_000,exit:60_000};
+const ages:Record<Kind,number>={board:1_800_000,candles:300_000,book:90_000,quote:60_000,series:7_200_000,earn:180_000,exit:60_000,rest:90_000,pace:7_200_000};
 export function checkAnswer<K extends Kind>(kind:K,raw:unknown,now=Date.now()):Answer<K> {
   const value=answers[kind].parse(raw) as Answer<K>;
   requireData(fresh(value.at,now,ages[kind]),"No verified response. Refresh to try again.");

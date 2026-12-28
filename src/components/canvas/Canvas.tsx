@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 import { useLanguage } from "@/lib/language";
 import { checkBlock } from "@/lib/canvas/blocks";
 import type { Token } from "@/lib/trade/tokens";
@@ -24,8 +24,8 @@ function arrange(items:Item[]) {
 
 const reach=(id:string)=>document.getElementById("block-"+id)?.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
 
-export function Canvas({canvas,opening:{play,example,open:opening,own},area,openPortfolio}:{canvas:CanvasModel;opening:Opening;area:RefObject<HTMLDivElement|null>;openPortfolio:()=>void}) {
-  const {t}=useLanguage(), {items,busy,coming,focus,step,setFocus,market,change,remove}=canvas;
+export function Canvas({canvas,opening:{play,example,bare,own,remove},openPortfolio}:{canvas:CanvasModel;opening:Opening;openPortfolio:()=>void}) {
+  const {t}=useLanguage(), {items,busy,coming,focus,step,setFocus,market,change}=canvas;
   const empty=!items.length;
   function point(id:string,at?:Step) { if (example) own(play.blocks);setFocus(focus===id && !at ? undefined : id,at);document.getElementById("ask")?.focus({preventScroll:true}); }
   // The first new block of an answer is brought into view when it lands below the fold.
@@ -38,6 +38,9 @@ export function Canvas({canvas,opening:{play,example,open:opening,own},area,open
     moved.current=true;
     if ((document.getElementById("block-"+made)?.getBoundingClientRect().top??0)>innerHeight*.5) reach(made);
   },[items,busy]);
+  // So is one that a sample brings in under the first.
+  const last=example && play.blocks.length>1 ? play.blocks.at(-1)!.id : undefined;
+  useEffect(()=>{ if (last) reach(last); },[last]);
   /** Blocks asked for from another block join the board, and the view moves to them. */
   function grow(...values:Draft[]) {
     if (empty) own(play.blocks);
@@ -69,18 +72,18 @@ export function Canvas({canvas,opening:{play,example,open:opening,own},area,open
       case "tool":return <ToolBlock block={block} {...props}/>;
     }
   }
-  return <div ref={area} className="canvas-area">
+  return <div className="canvas-area">
       <h1 className="visually-hidden">{t("Bảng AI","AI canvas")}</h1>
-      <section className="board" data-opening={opening} aria-label={t("Các khối","Blocks")} aria-busy={busy}>
+      {!bare && <section className="board" aria-label={t("Các khối","Blocks")} aria-busy={busy}>
         {shown.map(item=>{const {block,assumed,touched}=item;return <article key={block.id} id={"block-"+block.id} className="block" data-type={block.type} data-wide={wide.has(block.id)} data-focus={focus===block.id}>
           <i key={touched} className="block-flash" aria-hidden="true"/>
           <header><h2>{named(block.title) || t("Thị trường","Markets")}</h2>{block.type==="strategy" && <small>{show(block.amount)+" "+block.asset+" · "+block.days+t(" ngày","d")+(block.legs.some(l=>l.kind==="supply") ? " · Blend" : "")}</small>}{assumed && <span title={t("Giá trị mặc định do AI đặt. Kéo để đổi.","Default set by AI. Drag to change it.")}>{t("Giả định của AI","AI assumption")}</span>}
-            {!empty || play.ready ? <div>
+            {!empty || play.resting ? <div>
               <button type="button" aria-pressed={focus===block.id} disabled={busy} onClick={()=>point(block.id)} aria-label={t("Sửa với AI: ","Edit with AI: ")+named(block.title)} title={t("Sửa với AI","Edit with AI")}><ControlIcon name="chat" size={17}/></button>
               {!empty && <button type="button" disabled={busy} onClick={()=>remove(block.id)} aria-label={t("Bỏ: ","Remove: ")+named(block.title)} title={t("Bỏ","Remove")}><ControlIcon name="close" size={17}/></button>}</div> : null}</header>
           {inside(item)}</article>;})}
-        {example && play.waiting.map(b=><div key={b.id} className="block block-ghost" data-type={b.type} data-wide={play.waiting.length===1 && !play.blocks.length} aria-hidden="true"><i/><i/><i/></div>)}
+        {example && play.coming && <div className="block block-ghost" data-type={play.coming.type} data-wide="true" aria-hidden="true"><i/><i/><i/></div>}
         {busy && (coming || empty) && <div className="block block-ghost" data-type={coming} data-wide="true" aria-hidden="true"><i/><i/><i/></div>}
-      </section>
+      </section>}
   </div>;
 }

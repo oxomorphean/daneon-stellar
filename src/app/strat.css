@@ -65,7 +65,7 @@
 
 .strat-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1px; border-top: 1px solid var(--rule); background: var(--rule); }
 .strat-panel { grid-column: 1 / -1; min-width: 0; padding: 14px 18px 16px; background: var(--white); }
-.strat-panel .knobs { grid-template-columns: 1fr; gap: 8px; margin: 0; } .strat-panel .mini :is(th, td) { height: 36px; font-size: 14px; } .strat-panel .mini tr:last-child :is(th, td) { border: 0; }
+.strat-panel .knobs { gap: 8px 28px; margin: 0; } .strat-panel .mini :is(th, td) { height: 36px; font-size: 14px; } .strat-panel .mini tr:last-child :is(th, td) { border: 0; }
 .strat-panel .mini td { white-space: nowrap; } .strat-panel .mini td i { display: inline-block; width: calc(var(--w) * .4); max-width: 40px; height: 6px; margin-right: 8px; border-radius: 9px; background: currentColor; opacity: .5; vertical-align: 2px; } .strat-panel .mini td small { color: inherit; font-size: 12px; }
 .strat-parts { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; font-size: 14px; } .strat-parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; } .strat-parts b { font-weight: 600; }
 .strat-parts i { grid-column: 1 / -1; height: 4px; border-radius: 9px; background: linear-gradient(var(--amber), var(--amber)) 0 / var(--w) 100% no-repeat, var(--rule); transition: background-size .35s; } .strat-parts [data-debt=true] i { background-image: linear-gradient(#C9302C, #C9302C); } .strat-parts [data-debt=true] b { color: var(--down); }
@@ -87,7 +87,7 @@
 @container block (width > 760px) {
   .strat-view[data-tight=true] .strat-note { position: static; width: max-content; margin: 10px 0 10px 18px; }
   .strat-alert { position: absolute; top: 9px; right: 88px; min-height: 38px; padding: 0 3px 0 13px; border-radius: 99px; } .strat-alert button { min-height: 32px; margin-left: 8px; } .strat-alert:not(:has(button)) { padding-right: 15px; }
-  .strat-panel[data-kind=knobs] { grid-column: span 3; } .strat-panel[data-kind=payoff] { grid-column: span 6; } .strat-panel[data-kind=parts] { grid-column: span 3; }
+  .strat-panel[data-kind=payoff] { grid-column: span 8; } .strat-panel[data-kind=parts] { grid-column: span 4; }
   .strat-panel[data-kind=shocks] { grid-column: span 7; } .strat-panel[data-kind=steps] { grid-column: span 5; }
 }
 @container block (width <= 760px) {

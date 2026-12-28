@@ -5,7 +5,7 @@ import { getReserves } from "../market/server/blend";
 import { batches, cached, HORIZON, request, sourced } from "../market/server/transport";
 import { tokensFor, type Unit } from "../exit/sell";
 import { listed, TOKENS, type Token } from "./tokens";
-import { answers, type Board, type BoardRow, type Book, type Candle, type Candles, type Earn, type Frame, type Quoted, type Series, type Span, type TradeRequest } from "./types";
+import { answers, type Answer, type Board, type BoardRow, type Book, type Candle, type Candles, type Earn, type Frame, type Quoted, type Series, type Span, type TradeRequest } from "./types";
 
 const DAY=24*HOUR, MINUTE=60_000;
 type Quote="USDC"|"XLM";
@@ -189,6 +189,50 @@ export const getSeries=(assets:Token[],days:Span):Promise<Series>=>sourced("Stel
   return answers.series.parse({at:now,lines});
 });
 
+/** Tokens with a deep USDC market of their own, so a sale can go through them. */
+const bridges:Token[]=["XLM","USDC","EURC","PYUSD","yUSDC","USTRY"];
+/** The best way to sell all of it that starts with other buyers than the first sale did. The later hops may be shared, and are deep. */
+async function detour(asset:Token,amount:bigint,past:string,signal:AbortSignal) {
+  const ends=bridges.filter(b=>b!==asset && b!==past);
+  const {_embedded:{records}}=paths.parse(await get("/paths/strict-send",{...side("source",asset),source_amount:decimal(amount),destination_assets:ends.map(b=>TOKENS[b].issuer ? b+":"+TOKENS[b].issuer : "native").join()},signal));
+  const first=ends.flatMap(to=>{
+    const own=records.filter(r=>!r.path.length && (r.destination_asset_code??"XLM")===to && (r.destination_asset_issuer??null)===TOKENS[to].issuer && units(r.source_amount)===amount).map(r=>units(r.destination_amount,true));
+    const got=own.reduce((a,b)=>b>a ? b : a,0n);
+    return got>0n ? [{to,got}] : [];
+  });
+  const all=await batches(first,3,async({to,got})=>{
+    if (to==="USDC") return {got,path:[asset,"USDC"]};
+    const next=await saleCache([to,got].join(),s=>route(to,"USDC",got,s));
+    return next && !next.via.includes(asset) ? {got:next.got,path:[asset,to,...next.via,"USDC"]} : null;
+  });
+  return all.reduce((a,b)=>b && (!a || b.got>a.got) ? b : a,null);
+}
+/** One full day is the smallest step the history has, so today, still open, is left out. */
+export function perDay(usdc:Bar[],other:Bar[],xlm:Bar[],now:number,days=30) {
+  const today=Math.floor(now/DAY)*DAY;
+  return join(usdc,other,xlm).filter(m=>m.at<today && m.at>=today-days*DAY).reduce((sum,m)=>sum+m.volume,0)/days;
+}
+/** Percent a price moved over a period, from the middle day of its first and last weeks. One odd fill on a thin market does not set it. */
+export function drift(rows:(readonly [at:number,price:number])[],now:number,days=90) {
+  const week=(from:number)=>rows.filter(r=>r[0]>=from && r[0]<from+7*DAY).map(r=>r[1]).sort((a,b)=>a-b), middle=(l:number[])=>l[l.length>>1];
+  const start=week(now-days*DAY), end=week(now-7*DAY);
+  return start.length>2 && end.length>2 ? (middle(end)/middle(start)-1)*100 : null;
+}
+const restCache=cached<Answer<"rest">>(45_000,40_000,80);
+/** The order book may be missing without hiding the route. A route that did not answer is an error, not "no route". */
+export const getRest=(asset:Token,amount:string,past:string)=>restCache([asset,amount,past].join(),signal=>sourced("Stellar",async()=>{
+  const [away,book]=await Promise.all([detour(asset,units(amount),past,signal),getBook(asset,"USDC").catch(()=>null)]);
+  return answers.rest.parse({at:Date.now(),asset,ask:book?.asks.length ? Math.min(...book.asks.map(a=>a[0])) : null,detour:away && {received:decimal(away.got),path:away.path}});
+}));
+export const getPace=(asset:Token)=>sourced("Stellar",async()=>{
+  // A cold history read can outlast its own time limit. The second try often finds it ready.
+  const now=Date.now(), read=(a:Token,q:Quote)=>daily(a,q).catch(()=>daily(a,q));
+  const bars=await Promise.all([read(asset,"USDC"),asset==="XLM" ? [] : read(asset,"XLM"),read("XLM","USDC")]);
+  // Trades against USDC give the price itself. Those against XLM carry a day of XLM moves, so they only stand in.
+  const trend=drift(bars[0].map(b=>[b.at,b.counter/b.base]),now) ?? drift(join(...bars).map(m=>[m.at,m.price]),now);
+  return answers.pace.parse({at:now,asset,daily:perDay(...bars,now),trend});
+});
+
 export const getEarn=async():Promise<Earn>=>answers.earn.parse(await getReserves());
 
 export function answer(input:TradeRequest) {
@@ -199,6 +243,8 @@ export function answer(input:TradeRequest) {
     case "quote":return getQuote(input.from,input.to,input.amount);
     case "series":return getSeries(input.assets,input.days);
     case "earn":return getEarn();
+    case "pace":return getPace(input.asset);
+    case "rest":return getRest(input.asset,input.amount,input.past);
     case "exit":return getExit(input.asset,input.unit,input.sizes);
   }
 }

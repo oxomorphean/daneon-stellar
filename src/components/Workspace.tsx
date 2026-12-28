@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useLanguage } from "@/lib/language";
 import { savedRuns } from "@/lib/settlement/runJournal";
 import { tokenBlocks } from "./canvas/blocks";
@@ -21,11 +21,11 @@ export function Workspace({signing,...options}:Options & {signing:Signing}) {
 function Screen({smart,startWithMarket}:Options) {
   const {t,locale}=useLanguage(), portfolio=usePathname()==="/portfolio", {positions}=useAccount();
   const context=()=>({...(positions?.rows.length && {positions:positions.rows.slice(0,6)}),ran:savedRuns.list().filter(r=>r.receipts.length).slice(0,6).map(r=>({id:r.id,done:r.receipts.length,total:r.nodes.length-1}))});
-  const canvas=useCanvas({smart,live:startWithMarket,context}), area=useRef<HTMLDivElement>(null), opening=useOpening(canvas,!portfolio,area);
+  const canvas=useCanvas({smart,live:startWithMarket,context}), opening=useOpening(canvas,!portfolio);
   const go=(path:string)=>{ if (path!==window.location.pathname) window.history.pushState(null,"",path); }, home=()=>go("/"), openPortfolio=()=>go("/portfolio");
   useEffect(()=>{ document.title=(portfolio ? t("Danh mục","Portfolio") : "AI")+" · DaNeon"; },[portfolio,t,locale]);
   return <Shell canvas={canvas} opening={opening} home={home} openPortfolio={openPortfolio}>
-    <Canvas canvas={canvas} opening={opening} area={area} openPortfolio={openPortfolio}/>
+    <Canvas canvas={canvas} opening={opening} openPortfolio={openPortfolio}/>
     {portfolio && <Drawer label={t("Danh mục","Portfolio")} close={home}><PortfolioPage canvas={canvas} open={code=>{home();canvas.add(...tokenBlocks(code,t));}} toCanvas={home}/></Drawer>}
   </Shell>;
 }

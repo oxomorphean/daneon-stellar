@@ -7,7 +7,7 @@ import { isToken, type Token } from "@/lib/trade/tokens";
 import { factor, percent, price, usd } from "../sim/format";
 import { ControlIcon } from "../strategy/ControlIcon";
 import { Mark, px } from "../trade/parts";
-import { Knob, show, tick } from "./parts";
+import { Fold, Knob, show, tick } from "./parts";
 import { Moved, RunBar, RunLog } from "./RunPanel";
 import { useDesk } from "./useDesk";
 import { useRun, type RunMode } from "./useRun";
@@ -135,6 +135,8 @@ export function StrategyBlock({block,before,market,change,pick,step,add,own,demo
         {nodes.filter(n=>n.kind==="borrow").slice(0,2).flatMap(shares)}
         <Knob label={t("Kỳ hạn","Term")} value={block.days} min={1} max={365} step={1} unit={t("ngày","d")} change={v=>change({days:Math.round(v)},"days")}/>
         {pooled && <Knob label={t("APR phí pool","Pool fee APR")} value={block.fee} min={0} max={60} step={1} unit="%" change={fee=>change({fee},"fee")}/>}</div></Panel>
+    </div>
+    <Fold open={!panel("graph")}><div className="strat-grid">
       {panel("payoff") && <Panel kind="payoff" title={many ? t("PnL theo biến động chung","P&L by shared move") : t("PnL theo giá ","P&L by price of ")+main}><Payoff of={of} span={calm ? 25 : 60} shock={many ? block.shock : moveOf(block,main,block.shock,calm)} fail={fail && !pinned && fail.shock>-90 && fail.shock<100 ? fail.shock : undefined} pick={move} lines={[{name:t("Chiến lược","Strategy"),kind:"now",at:s=>run(block,nodes,terms,s).pnl},{name:many ? t("Hold 100% spot","Hold 100% spot") : "Hold "+main,kind:"hold",at:s=>run(block,nodes,terms,s).hold},...(old ? [{name:t("Bản trước","Previous"),kind:"before" as const,at:(s:number)=>run(old.block,old.nodes,terms,s).pnl}] : [])]}/></Panel>}
       {panel("parts") && <Panel kind="parts" title={t("Tài sản / Nợ","Assets / Debt")}><ul className="strat-parts">{parts.map(p=><li key={p.id} data-debt={p.value<0}><span>{p.name}</span><b>{usd(p.value)}</b><i style={{"--w":Math.abs(p.value)/largest*100+"%"} as CSSProperties} aria-hidden="true"/></li>)}</ul><p className="strat-sum"><span>{t("Giá trị ròng","Net value")}</span><b data-testid="desk-value">{usd(now.equity)} <small>USDC</small></b></p></Panel>}
       {panel("shocks") && <Panel kind="shocks" title={"Stress test"}><table className="mini"><thead><tr><th scope="col">{many ? t("Biến động","Move") : main}</th><th scope="col">{t("Giá trị ròng","Net value")}</th><th scope="col">{t("PnL","P&L")}</th><th scope="col">%</th>{now.health!==null && <th scope="col">{"HF"}</th>}</tr></thead>
@@ -146,6 +148,6 @@ export function StrategyBlock({block,before,market,change,pick,step,add,own,demo
         <li>{t("PnL","P&L")} = <code>{usd(now.equity)} − {usd(now.start)} = {usd(now.pnl,true)}</code></li>
         {now.health!==null && <li>{"Health factor"} = <code>{t("tài sản thế chấp × ","collateral × ")}{[...new Set(nodes.filter(n=>n.kind==="supply").map(n=>terms.counts[n.coin as Coin]))].join(" / ")} ÷ ({t("nợ ÷ ","debt ÷ ")}{[...new Set(nodes.filter(n=>n.kind==="borrow").map(n=>terms.owes[n.coin as Coin]))].join(" / ")}) = {factor(now.health)}</code></li>}
         {block.metrics.map((m,i)=><li key={i}>{m.label} = <code>{m.expr}</code></li>)}
-        <li>{t("Chưa tính phí mạng, trượt giá và tiền phạt thanh lý. Lãi suất giữ nguyên suốt kỳ.","Leaves out network fees, slippage and the liquidation penalty. Rates stay the same throughout.")}{nodes.some(n=>n.kind==="dca") && t(" DCA mua đều khi giá đi thẳng tới kịch bản."," Repeated buys assume the price moves in a straight line to the scenario.")}{held(nodes).some(c=>c!=="XLM") && t(" Token kho bạc chưa gồm lợi suất."," Treasury tokens leave out their yield.")}{pooled && block.fee===0 && t(" Phí pool đang để 0."," Pool fees are set to 0.")}</li></ul>}</div>
+        <li>{t("Chưa tính phí mạng, trượt giá và tiền phạt thanh lý. Lãi suất giữ nguyên suốt kỳ.","Leaves out network fees, slippage and the liquidation penalty. Rates stay the same throughout.")}{nodes.some(n=>n.kind==="dca") && t(" DCA mua đều khi giá đi thẳng tới kịch bản."," Repeated buys assume the price moves in a straight line to the scenario.")}{held(nodes).some(c=>c!=="XLM") && t(" Token kho bạc chưa gồm lợi suất."," Treasury tokens leave out their yield.")}{pooled && block.fee===0 && t(" Phí pool đang để 0."," Pool fees are set to 0.")}</li></ul>}</div></Fold>
   </div>;
 }

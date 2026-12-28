@@ -36,6 +36,20 @@ export const passes=(out:Out,limit:number)=>out.cost!==undefined && out.cost<=li
 /** The largest size that was quoted and stays inside the limit. */
 export const biggest=(all:Out[],limit:number)=>all.filter(o=>passes(o,limit)).reduce<Out|undefined>((best,o)=>!best || o.size>best.size ? o : best,undefined);
 
+export type Rest=Answer<"rest">;
+export type Pace=Answer<"pace">;
+/** The part of a holding that one sale inside the limit leaves behind, in tokens. */
+export function split(full:Out,first?:Out) {
+  const left=text(full.sold-(first?.sold??0));
+  return Number(left)>0 ? {left,past:(first??full).path?.[1]??"USDC"} : undefined;
+}
+/** Waiting as the cheapest seller. `days` is how long it takes if every trade, at the recent pace, bought from this order. */
+export function waiting(left:number,rate:number,{ask}:Pick<Rest,"ask">,daily?:number) {
+  // An offer far above the market is no guide to a price. The small sale is.
+  const price=Number((ask!==null && ask>rate && ask<=rate*1.05 ? Math.max(rate,ask*.9999) : rate).toPrecision(5)), got=left*price;
+  return {price,got,days:daily===undefined ? undefined : daily>0 ? Math.max(1,Math.ceil(got/daily)) : Infinity};
+}
+
 /** Sizes to ask next, between the largest that passed and the smallest above it that did not. */
 export function between(all:Out[],limit:number):string[] {
   const low=biggest(all,limit)?.size??0, high=Math.min(...all.filter(o=>o.size>low && !passes(o,limit)).map(o=>o.size));

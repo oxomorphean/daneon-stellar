@@ -5,7 +5,7 @@ import { tradeInput } from "@/lib/trade/types";
 
 export const runtime="nodejs";
 // Shared by all visitors. Answers come from a cache, so these stop floods rather than people.
-const limits={board:perMinute(400),candles:perMinute(300),book:perMinute(500),quote:perMinute(150),series:perMinute(120),earn:perMinute(300),exit:perMinute(120)};
+const limits={board:perMinute(400),candles:perMinute(300),book:perMinute(500),quote:perMinute(150),series:perMinute(120),earn:perMinute(300),exit:perMinute(120),rest:perMinute(90),pace:perMinute(120)};
 
 /** Public market data. Nothing here signs, submits or knows who is asking. */
 export async function POST(request:Request) {

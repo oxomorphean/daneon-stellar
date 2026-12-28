@@ -83,9 +83,8 @@
 
   .canvas
   .page { gap: 12px; } .panel { padding: 14px 14px 16px; border-radius: 20px; } .look { flex-wrap: wrap; } .look input { flex-basis: 100%; font-size: 16px; } .look .act { flex: 1; }
-  .candles, .lines { --axis: 58px; } .candle-plot { height: 280px; } .chat[data-home=false] .chat-asks { display: none; } .chat[data-home=false] .chat-thread { display: none; } .chat[data-home=false] .chat-say { margin-top: 10px; } .chat[data-home=false] > header { display: none; }
+  .candles, .lines { --axis: 58px; } .candle-plot { height: 280px; }
   .canvas .toolbar .pills { flex-wrap: nowrap; overflow-x: auto; max-width: calc(100% + 16px); margin-inline: -8px; scrollbar-width: none; } .canvas .toolbar .pills button { flex: none; } .candles { --axis: 62px; } .candles .c-tick { font-size: 11px; } .candles .c-tag { padding: 1px 4px; margin-left: 2px; font-size: 11px; }
-  .chat[data-home=false] .chat-say { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; padding: 4px 4px 4px 12px; border-radius: 99px; } .chat[data-home=false] .chat-say textarea { flex: 1; } .chat[data-home=false] .chat-say > div { margin: 0; }
 }
 
 /* Wallet menu and signing progress. */

@@ -39,7 +39,7 @@ const loan=z.strictObject({...base,type:z.literal("loan"),wallet:walletId.option
   controls:z.array(z.enum(["shock","ltv","xlm","loops","days"])).max(5).refine(unique).default(["shock","ltv"]),
   show:z.array(z.enum(["scene","numbers","shocks","rescue"])).min(1).max(4).refine(unique).default(["scene","numbers"])});
 const exit=z.strictObject({...base,type:z.literal("exit"),asset:z.enum(listed),amount:range(.0000001,MOST),
-  /** Whether the amount counts tokens or their worth in USDC. */unit:z.enum(["token","USDC"]).default("token"),limit:range(.05,50).default(1)});
+  /** Whether the amount counts tokens or their worth in USDC. */unit:z.enum(["token","USDC"]).default("token"),limit:range(.05,50).default(1),/** Shows what to do with the part one sale leaves behind. */rest:z.boolean().default(false)});
 const compare=z.strictObject({...base,type:z.literal("compare"),assets:z.array(z.enum(listed)).min(2).max(5).refine(unique),amount:range(1,1e6)});
 const price=z.strictObject({...base,type:z.literal("price"),assets:z.array(z.enum(listed)).min(1).max(4).refine(unique).default(["XLM"]),days:z.union([z.literal(30),z.literal(60),z.literal(90),z.literal(180)]).default(30)});
 const rates=z.strictObject({...base,type:z.literal("rates")});
@@ -55,7 +55,7 @@ const wallet=z.strictObject({...base,type:z.literal("wallet"),wallet:walletId,sh
 const pay=z.enum(["USDC","XLM"]);
 const market=z.strictObject({...base,type:z.literal("market"),assets:z.array(z.enum(listed)).max(listed.length).refine(unique).default([]),sort:z.enum(["volume","day","week","price"]).default("volume"),down:z.boolean().default(true),count:z.int().min(3).max(listed.length).default(8)});
 const token=z.strictObject({...base,type:z.literal("token"),asset:z.enum(listed),quote:pay.default("USDC"),frame:z.enum(frames).default("1h"),view:z.enum(["chart","book"]).default("chart")});
-const swap=z.strictObject({...base,type:z.literal("swap"),side:z.enum(["buy","sell"]).default("buy"),asset:z.enum(listed),pay:pay.default("USDC"),amount:range(.0000001,1e9)});
+const swap=z.strictObject({...base,type:z.literal("swap"),side:z.enum(["buy","sell"]).default("buy"),asset:z.enum(listed),pay:pay.default("USDC"),amount:range(.0000001,1e9),/** Set for a limit order, in the pay asset. */price:range(1e-9,1e9).optional()});
 
 /** Steps that feed each other. `metrics` are extra figures the model writes as formulas. */
 const strategy=z.strictObject({...base,type:z.literal("strategy"),amount:range(.000001,1e9),asset:z.enum(tokens),
@@ -124,7 +124,7 @@ function figures(block:Block):number[] {
   switch(block.type) {
     case "loan":return [block.xlm,block.debt??block.ltv,...(block.shock ? [Math.abs(block.shock)] : [])];
     case "exit":return [block.amount];
-    case "swap":return [block.amount];
+    case "swap":return [block.amount,...(block.price ? [block.price] : [])];
     case "compare":return [block.amount];
     case "plan":return [block.capital,...block.steps.flatMap(s=>[s.size,s.rate,s.term])].map(s=>parseFloat(s)).filter(Number.isFinite);
     case "tool":return block.inputs.flatMap(i=>typeof i.value==="number" ? [i.value] : []);
