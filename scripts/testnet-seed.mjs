@@ -19,7 +19,7 @@ const { poolFor } = await import("../src/lib/settlement/pool.ts");
 const { capacity, markets } = await import("../src/lib/settlement/preview.ts");
 const { decodePositions, health } = await import("../src/lib/settlement/exits.ts");
 const { borrowing } = await import("./loan.ts");
-const { mainnetPrice } = await import("./price.ts");
+const { around, mainnetPrice } = await import("./price.ts");
 
 // --blend makes a market in the USDC that Blend lends, so deposits, loans and swaps can share one token.
 const blend = process.argv.includes("--blend"),
@@ -142,7 +142,7 @@ async function blendMarket(keys) {
   });
   await step("liquidity", maker, async () => {
     const now = await view();
-    return sides(builder(now), XLM, USDC, now.funds.USDC, mid).build();
+    return sides(builder(now), XLM, USDC, now.funds.USDC, await standing(mid)).build();
   });
   if (process.argv.includes("--refill")) await refill(maker, view, mid);
   await quotes(XLM, USDC, "50");
@@ -297,19 +297,31 @@ async function refill(maker, view, mid) {
       draft = builder(fresh),
       share = fresh.funds.USDC / 6n;
     (await poolFor(fresh)).atPrice(draft, (share * SCALE) / mid, share);
-    return sides(draft, XLM, USDC, fresh.funds.USDC, mid).build();
+    return sides(draft, XLM, USDC, fresh.funds.USDC, await standing(mid)).build();
   });
 }
 
-/** All the USDC on the bid and some XLM on the ask, 0.2% either side of the price. */
-function sides(draft, XLM, USDC, bids, mid) {
+/** The prices to bid and ask, next to what other people offer now. Our own offers are gone by then. */
+async function standing(mid) {
+  const { bids, asks } = await readJson(
+    "https://horizon-testnet.stellar.org/order_book?selling_asset_type=native&buying_asset_type=credit_alphanum4&buying_asset_code=USDC&buying_asset_issuer=" +
+      BLEND_USDC,
+    signal,
+  );
+  const at = around(mid, { bid: bids[0]?.price, ask: asks[0]?.price });
+  console.log("bids", decimal(at.bid), "and asks", decimal(at.ask));
+  return at;
+}
+
+/** All the USDC on the bid and some XLM on the ask. */
+function sides(draft, XLM, USDC, bids, { bid, ask }) {
   return draft
     .addOperation(
       Operation.manageSellOffer({
         selling: USDC,
         buying: XLM,
         amount: decimal(bids),
-        price: { n: Number(SCALE), d: Number((mid * 998n) / 1000n) },
+        price: { n: Number(SCALE), d: Number(bid) },
       }),
     )
     .addOperation(
@@ -317,7 +329,7 @@ function sides(draft, XLM, USDC, bids, mid) {
         selling: XLM,
         buying: USDC,
         amount: decimal(units("2500")),
-        price: { n: Number((mid * 1002n) / 1000n), d: Number(SCALE) },
+        price: { n: Number(ask), d: Number(SCALE) },
       }),
     );
 }

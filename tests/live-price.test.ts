@@ -3,7 +3,8 @@ import { readings, repriced } from "@/lib/canvas/blocks";
 import { createPulse, EVERY, type Pulse } from "@/lib/market/server/pulse";
 import { getBoard, getExit, getSpots, still } from "@/lib/trade/server";
 import { listed, TOKENS, type Token } from "@/lib/trade/tokens";
-import { mainnetPrice } from "../scripts/price";
+import { units } from "@/lib/payments/amount";
+import { around, mainnetPrice } from "../scripts/price";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 10) });
@@ -233,6 +234,20 @@ describe("The Testnet refill", () => {
   it("takes the middle of the Mainnet market", async () => {
     horizon({ XLM: 0.1105 }, 0.01);
     expect(Number(await mainnetPrice(signal))).toBeCloseTo(0.1105, 4);
+  });
+  it("stands beside an offer that is already there, and does not trade into it", () => {
+    const mid = units("0.1000000"),
+      own = { bid: units("0.0998"), ask: units("0.1002") };
+    expect(around(mid, {})).toEqual(own);
+    expect(around(mid, { bid: "0.0990000", ask: "0.2000000" })).toEqual(own);
+    const high = around(mid, { bid: "0.1005000" });
+    expect(high.ask).toBeGreaterThan(units("0.1005"));
+    expect(high.bid).toBe(own.bid);
+    const low = around(mid, { ask: "0.0995000" });
+    expect(low.bid).toBeLessThan(units("0.0995"));
+    expect(low.ask).toBe(own.ask);
+    // A stray offer far from the market does not move ours.
+    expect(around(mid, { bid: "1.0000000", ask: "0.0100000" })).toEqual(own);
   });
   it("stops when Mainnet has no fair price", async () => {
     horizon({ XLM: 0.1105 }, 0.5);
