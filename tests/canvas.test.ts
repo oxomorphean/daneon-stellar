@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/canvas/route";
-import { askSchema, assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent } from "@/lib/canvas/blocks";
+import { askSchema, assumes, checkBlock, holdsSecret, sampleReadings, toolEnv, formulas, type Ask, type Block, type BlockOf, type CanvasEvent, tongue } from "@/lib/canvas/blocks";
 import { compose, objects } from "@/lib/canvas/compose";
 import { offline } from "@/components/canvas/Chat";
 import { followUps } from "@/components/canvas/followUps";
@@ -87,6 +87,29 @@ describe("Composing with DeepSeek",()=>{
   }
   afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 
+  it("answers a sale of nothing itself, without asking the model",async()=>{
+    const zero=await run({...ask,text:"Exit 0 USDY, 1% loss at most",positions:[{kind:"debt",coin:"XLM",amount:"2.5"}]});
+    expect(zero.out).toEqual([{type:"say",text:"The amount to sell must be above 0."},{type:"done"}]);
+    const most=await run({...ask,locale:"vi",text:"Thoát 999999999999999 USDY"});
+    expect(most.out[0]).toEqual({type:"say",text:"Mỗi lần bán tối đa 1 tỷ token."});
+    expect(zero.fetcher).not.toHaveBeenCalled();expect(most.fetcher).not.toHaveBeenCalled();
+  });
+  it("counts a scale written out as a figure the person gave",()=>{
+    const sale=(amount:number)=>checkBlock({id:"out",type:"exit",title:"Exit",wide:true,asset:"USDY",amount,unit:"token",limit:1});
+    for (const [words,n] of [["Thoát 1 tỷ USDY",1e9],["bán 2 triệu USDY",2e6],["bán 20 nghìn USDY",2e4],["Exit 3 million USDY",3e6],["Thoát 10,000 USDY",1e4]] as const) expect(assumes(sale(n),words)).toBe(false);
+    expect(assumes(sale(1000),"bán hết USDY của tôi")).toBe(true);
+  });
+  it("answers in the language of the request, whatever the page is in",async()=>{
+    for (const words of ["what is the safest way to earn on 2000 USDC?","make me some money","Exit 10k USDY, 1% loss at most","make it 25%"]) expect(tongue(words,"vi")).toBe("en");
+    for (const words of ["Hedge XLM giúp tôi","ban het SHX cua toi","the chap 10000 XLM vay 40%, giu lai tien"]) expect(tongue(words,"en")).toBe("vi");
+    for (const words of ["hedge XLM","the chap 10000 XLM","can to"]) { expect(tongue(words,"vi")).toBe("vi");expect(tongue(words,"en")).toBe("en"); }
+    const {sent}=await run({...ask,locale:"vi",text:"what is the safest way to earn on 2000 USDC?"},lines({say:"Most is lent on Blend."}));
+    expect(sent(0).messages.at(-1)!.content).toMatch(/^LANG en\n/);
+    // A board in the other language would pull the reply towards it.
+    expect(sent(0).messages.at(-1)!.content).not.toContain("This request is in");
+    const mixed=await run({...ask,locale:"vi",text:"what is the safest way to earn on 2000 USDC?",blocks:[{...basket(),title:"Hedge túi XLM"}]},lines({say:"Most is lent on Blend."}));
+    expect(mixed.sent(0).messages.at(-1)!.content).toContain("This request is in English, so SAY is too.\nwhat is");
+  });
   it("passes an adopted opening strategy and anonymised positions to an edit",async()=>{
     const block=basket();
     const input=askSchema.parse({...ask,text:"Halve this hedge",blocks:[block],positions:[{kind:"debt",coin:"USDC",amount:"2.5"}],ran:[{id:block.id,done:1,total:7}]});
@@ -194,16 +217,20 @@ describe("The opening",()=>{
   });
   it("shows one block first and the rest only when asked",()=>{
     const [exit]=scenes((_,en)=>en), last=(...asked:number[])=>script(exit,asked).at(-1)!;
-    expect(last().shown).toEqual(["ex_exit"]);expect(last(0).patch.ex_exit).toEqual({rest:true});
-    expect(last(0,1).patch.ex_exit).toMatchObject({rest:true,amount:1000});expect(last(2,0).shown).toEqual(["ex_exit","ex_peers"]);
+    expect(last().shown).toEqual(["ex_exit"]);expect(last(0).patch.ex_exit).toMatchObject({show:["schedule","sizes"],because:"the rest"});
+    expect(last(0,1).patch.ex_exit).toMatchObject({show:["routes","sizes"]});expect(last(0,2).patch.ex_exit).toMatchObject({show:["schedule","sizes"],amount:1000});expect(last(3,0).shown).toEqual(["ex_exit","ex_peers"]);
   });
   it("suggests the next sentence once, and only what fits the board",()=>{
     const en=(_:string,words:string)=>words, exit=checkBlock({id:"out",type:"exit",title:"Exit",asset:"USDY",amount:10,limit:1});
-    const [rest,peers]=followUps([exit],[],en);
-    expect([rest,peers]).toEqual(["What about the part that does not sell?","Compare exit cost with USTRY and CETES"]);
-    expect(followUps([exit],[rest],en)).toEqual([peers]);
+    const all=followUps([exit],[],en), [rest]=all;
+    expect(all.map(f=>f.ask)).toEqual(["What about the rest?","What if I must be out today?","Not sure, sell or hold?","Compare exit cost with USTRY and CETES"]);
+    expect(followUps([exit],[rest.ask],en)[0].ask).toBe("What if I must be out today?");
+    // Without a model the same change is made directly, and is not offered twice.
+    const laid=checkBlock({...exit,...rest.patch});
+    expect(laid).toMatchObject({show:["schedule","sizes"],because:"the rest"});
+    expect(followUps([laid],[],en).map(f=>f.ask)).not.toContain(rest.ask);
     expect(followUps([],[],en)).toEqual([]);
-    const fallen=(shock:number)=>followUps([checkBlock({...basket(),shock})],[],en)[1];
+    const fallen=(shock:number)=>followUps([checkBlock({...basket(),shock})],[],en)[1].ask;
     expect([fallen(0),fallen(-30)]).toEqual(["What if the market falls 30%?","What if the market rises 20%?"]);
   });
   it("keeps every example valid from its first figure to its last",()=>{

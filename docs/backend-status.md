@@ -127,7 +127,7 @@ node scripts/testnet-seed.mjs --confirm-testnet --blend
 node scripts/testnet-seed.mjs --confirm-testnet --blend --refill
 ```
 
-Khóa của maker ở `.artifacts/testnet-blend/keys.json` (0600, gitignored). Sàn này nhỏ, khoảng 100 USDC ở mỗi mức giá, nên bán trên 500 XLM sẽ trượt giá mạnh. Blend Testnet cũng chỉ còn vài trăm USDC để vay. Chạy `--refill` trước buổi demo: vay thêm USDC nếu thiếu, kéo pool về giá và đặt lại lệnh hai phía. Đặt giá khác bằng `DANEON_SEED_PRICE`. Ví thử có thể tự nhận USDC này ở testnet.blend.capital.
+Khóa của maker ở `.artifacts/testnet-blend/keys.json` (0600, gitignored). Sàn này nhỏ, khoảng 100 USDC ở mỗi mức giá, nên bán trên 500 XLM sẽ trượt giá mạnh. Blend Testnet cũng chỉ còn vài trăm USDC để vay. Chạy `--refill` trước buổi demo: vay thêm cho đủ 400 USDC, kéo pool về giá và đặt lại lệnh hai phía. Nếu khoản vay đã chạm health 1,5, script thế chấp thêm XLM thử rồi mới vay, và chừa lại 1.000 XLM. Phần tính ở [loan.ts](../scripts/loan.ts). Đặt giá khác bằng `DANEON_SEED_PRICE`. Ví thử có thể tự nhận USDC này ở testnet.blend.capital.
 
 Đường đổi lấy thị trường trực tiếp nếu có. Testnet có lệnh rác khiến đường vòng trả 65.962 XLM cho 50 USDC. Horizon chỉ liệt kê vài đường tốt nhất, nên đường trực tiếp có thể bị đẩy khỏi danh sách. Khi đó [direct.ts](../src/lib/settlement/direct.ts) tự tính từ sổ lệnh và pool.
 

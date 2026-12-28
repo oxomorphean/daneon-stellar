@@ -36,7 +36,7 @@ Gán `testnetSettlement` xong và đặt `DANEON_TESTNET_WRITES=on` thì hộp k
 
 ## Chạy chiến lược trên bảng AI
 
-Nút **Chạy thử**, **Từng bước**, **Chạy batch** nằm ngay trên sơ đồ ở `/`. Chiến lược chỉ có XLM và USDC được ký bằng ví Testnet qua `testnetRuns`. Chiến lược khác chạy trên một ví demo riêng, trong bộ nhớ của tab, và lấy báo giá Stellar thật cho mỗi lần đổi.
+Trên sơ đồ ở `/` chỉ có một nút: **Ký thật trên Testnet**, hoặc **Chạy trong ví demo** khi có token không có trên Testnet. **Chạy thử** và **Từng bước** nằm trong **Chi tiết**. Chiến lược chỉ có XLM và USDC được ký bằng ví Testnet qua `testnetRuns`. Chiến lược khác chạy trên một ví demo riêng, trong bộ nhớ của tab, và lấy báo giá Stellar thật cho mỗi lần đổi.
 
 | Phần | File |
 | --- | --- |
@@ -45,6 +45,8 @@ Nút **Chạy thử**, **Từng bước**, **Chạy batch** nằm ngay trên sơ
 | Thanh nút và bảng biên nhận | [RunPanel.tsx](../src/components/canvas/RunPanel.tsx) |
 
 Phần dựng và gửi giao dịch nằm ở [runs.ts](../src/lib/settlement/runs.ts). Bước sau luôn tính theo `out` của bước trước. Bước DCA chỉ đặt lệnh đầu tiên.
+
+Trước chữ ký đầu, `testnetRuns.fund` ở [fund.ts](../src/lib/settlement/fund.ts) kiểm tra vốn đã có trong ví chưa. Ví thử dùng một lần chỉ có XLM từ Friendbot, nên tự đổi phần USDC còn thiếu bằng một giao dịch và hiện link. Nó mua tối đa một nửa số USDC đang bán gần giá tốt nhất. Nếu vốn lớn hơn, hàm trả số lớn nhất ký được và màn hình có nút giảm vốn. Ví thật không bao giờ bị tự đổi, chỉ được báo số tối đa.
 
 ## Các trang giao dịch: đã xong gì, còn nối gì
 

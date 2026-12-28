@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkBlock, checkWords } from "@/lib/canvas/blocks";
-import { between, biggest, hearSale, named, outs, parts, passes, split, tokensFor, unitIn, waiting, type SaleQuotes } from "@/lib/exit/sell";
+import { checkBlock, checkWords, type BlockOf } from "@/lib/canvas/blocks";
+import { askFor, leaning, pieces, template } from "@/lib/exit/asked";
+import { between, biggest, bringsOther, hearLimit, hearSale, sameSale, named, outs, parts, passes, split, tokensFor, unitIn, waiting, type SaleQuotes } from "@/lib/exit/sell";
 import { breakingPoints, outcome, resolve, sampleTerms, waysOut } from "@/lib/sim/loan";
 import { tradeInput } from "@/lib/trade/types";
 
@@ -17,12 +18,47 @@ describe("Selling a holding",()=>{
     expect(biggest(all,.001)).toBeUndefined();
   });
   it("asks again between the last size that fits and the first that does not",()=>{
-    const all=outs(usdy), sizes=between(all,1).map(Number);
+    const all=outs(usdy), crumb=10/usdy.rate!, sizes=between(all,1,crumb).map(Number);
     expect(sizes).toHaveLength(5);
     expect(sizes.every(n=>n>1000 && n<2500)).toBe(true);
-    expect(between(all,90)).toEqual([]);
-    // 3 BTC at once: even a twentieth costs too much, so much smaller sales are asked for.
-    expect(between(all,.001).map(Number)).toEqual([2.5,10,30,100,250]);
+    expect(between(all,90,crumb)).toEqual([]);
+    // Even a twentieth costs too much, so the search starts from the small sale that sets the price.
+    expect(between(all,.001,crumb).map(Number)).toEqual([8.7,19.6,44,98.9,222]);
+    // The small sale itself does not fit: there is nothing below it to ask.
+    expect(between([{size:8.7,sold:8.7,got:5,cost:50}],1,crumb)).toEqual([]);
+  });
+  it("finds the same edge however much is held",()=>{
+    // The buyers of 28 December 2026: 250 USDY lose 1%, 375 lose 5%, and everything beyond about 5,000 finds nobody.
+    const book=[[88,1.1569],[35,1.1525],[28,1.1525],[118,1.1497],[600,1.0006],[1500,1],[569,1]];
+    const got=(n:number)=>{let left=n, sum=0;for (const [size,price] of book) { const part=Math.min(left,size);sum+=part*price;left-=part; }return sum;};
+    const rate=1.1569, ask=(sizes:string[])=>outs({at:1,asset:"USDY",rate,rows:sizes.map(size=>({size,sold:size,received:got(Number(size)).toFixed(7),via:[]}))});
+    const edge=(held:number,limit:number)=>{let all=ask(parts(held));for (let i=0;i<3;i++) { const gap=between(all,limit,10/rate);if (gap.length) all=[...all,...ask(gap)]; }return biggest(all,limit)!.size;};
+    let truth=1;
+    while ((1-got(truth+1)/((truth+1)*rate))*100<=5) truth++;
+    for (const held of [6200,10_000,50_000,1e9]) { const size=edge(held,5);expect(size).toBeLessThanOrEqual(truth+1);expect(size).toBeGreaterThan(truth/1.1); }
+  });
+  it("turns down a sale of nothing or of more than can be counted",()=>{
+    expect(hearLimit("Thoát 0 USDY, lỗ tối đa 1%")).toBe("none");
+    expect(hearLimit("sell 0.0 AQUA")).toBe("none");
+    expect(hearLimit("Thoát 999999999999999 USDY")).toBe("most");
+    expect(hearLimit("Thoát 1 tỷ USDY")).toBeUndefined();
+    expect(hearLimit("Thoát 2 tỷ USDY")).toBe("most");
+    for (const words of ["Thoát 10,000 USDY, lỗ 0%","bán hết SHX của tôi","mua 0 XLM"]) expect(hearLimit(words)).toBeUndefined();
+  });
+  it("hears when a request brings its own money",()=>{
+    expect(bringsOther("what is the safest way to earn on 2000 USDC?",["XLM"])).toBe(true);
+    expect(bringsOther("tôi có 5k aqua muốn bán",["USDY",undefined])).toBe(true);
+    for (const words of ["Nếu chỉ giữ 1,000 USDY?","hạ LTV còn 25%","làm an toàn hơn","so với USTRY"]) expect(bringsOther(words,["USDY"])).toBe(false);
+  });
+  it("knows when only the layout of a sale changed",()=>{
+    const sale={asset:"USDY",amount:10000,unit:"token",limit:1};
+    expect(sameSale({...sale},sale)).toBe(true);
+    for (const other of [{asset:"AQUA"},{amount:5000},{unit:"USDC"},{limit:5}]) expect(sameSale(sale,{...sale,...other})).toBe(false);
+  });
+  it("reads a billion in both languages",()=>{
+    expect(hearSale("Thoát 1 tỷ USDY")?.amount).toBe(1e9);
+    expect(hearSale("Exit 1 billion USDY")?.amount).toBe(1e9);
+    expect(template("Thoát 1 tỷ USDY, lỗ tối đa 1%",{asset:"USDY",amount:1e9,limit:1})).toBe("Thoát {1 tỷ} {USDY}, lỗ tối đa {1}%");
   });
   it("counts exactly what one sale leaves behind",()=>{
     const all=outs(usdy), full=all.at(-1)!;
@@ -71,11 +107,22 @@ describe("Selling a holding",()=>{
 });
 
 describe("What the model answers with",()=>{
-  const exit=checkBlock({id:"x",type:"exit",title:"Exit",asset:"AQUA",amount:50_000,unit:"USDC",limit:1});
+  const exit=checkBlock({id:"x",type:"exit",title:"Exit",asset:"AQUA",amount:50_000,unit:"USDC",limit:1}) as BlockOf<"exit">;
   it("must sell the token that was named, in the unit that was named",()=>{
     expect(()=>checkWords(exit,"I hold 50,000 USTRY, get me out","en")).toThrow("USTRY");
     expect(checkWords(exit,"Exit 50,000 AQUA","en")).toMatchObject({unit:"token"});
     expect(checkWords(exit,"Raise the limit","en",exit)).toEqual(exit);
+    expect(checkWords({...exit,limit:2},"Raise the limit to 2%","en",{...exit,ask:"Exit {50,000} {AQUA}, {1}% loss"})).toMatchObject({limit:2,ask:"Exit {50,000} {AQUA}, {1}% loss"});
+    // The remainder is planned when asked for, not on the first answer.
+    const rush={...exit,show:["routes","sizes"],because:"cần gấp"} as typeof exit, laid=(block:typeof exit,words:string,before?:typeof exit)=>checkWords(block,words,"vi",before) as typeof exit;
+    // Nothing the person said asks for it, so the plain layout stays.
+    expect(laid(rush,"Thoát 50,000 AQUA")).toMatchObject({show:["sizes"]});
+    expect(laid({...rush,because:"50,000 AQUA"},"Thoát 50,000 AQUA").because).toBeUndefined();
+    expect(laid(rush,"Cần gấp, thoát 50,000 AQUA")).toMatchObject({show:["routes","sizes"],because:"Cần gấp"});
+    expect(laid({...rush,show:["sizes","routes"]},"Cần gấp, thoát 50,000 AQUA")).toMatchObject({show:["routes","sizes"]});
+    // A model that forgets to quote is helped by the words themselves.
+    expect(laid({...rush,because:undefined},"Thoát 50,000 AQUA, không vội")).toMatchObject({show:["schedule","sizes"],because:"không vội"});
+    expect(laid(rush,"Giảm còn một phần mười",rush)).toMatchObject({show:["routes","sizes"],because:"cần gấp"});
   });
   it("must label blocks in the language on screen",()=>{
     const rates=checkBlock({id:"r",type:"rates",title:"Lãi suất Blend"});
@@ -108,4 +155,29 @@ describe("Ways out of a loan",()=>{
     // At liquidation nothing can be withdrawn first.
     expect(waysOut(held,held*terms.price*counted,terms.price,terms).filter(w=>w.kind!=="repay").every(w=>w.rounds===null)).toBe(true);
   });
+});
+
+describe("The sentence behind an exit",()=>{
+  const terms={asset:"USDY" as const,amount:10_000,limit:1}, plain=(n:number)=>n.toLocaleString("en-US"), read=(words:string,now={},because?:string)=>pieces({...terms,...now,ask:template(words,terms),because},plain);
+  it("keeps the words as typed and ties them to the screen",()=>{
+    expect(read("Thoát 10k USDY gấp, lỗ tối đa 1%",{},"gấp")).toEqual([{text:"Thoát "},{text:"10k USDY",part:"amount"},{text:" "},{text:"gấp",part:"lead"},{text:", "},{text:"lỗ tối đa 1%",part:"limit"}]);
+    expect(read("Exit 10,000 USDY, 1% loss at most").map(p=>p.part)).toEqual([undefined,"amount",undefined,"limit"]);
+    expect(read("Exit 10,000 USDY, 1% loss at most").map(p=>p.text).join("")).toBe("Exit 10,000 USDY, 1% loss at most");
+  });
+  it("follows a figure that is moved, and a token that is changed",()=>{
+    expect(read("Exit 10,000 USDY, 1% loss at most",{amount:2500,limit:3}).map(p=>p.text).join("")).toBe("Exit 2,500 USDY, 3% loss at most");
+    expect(read("Thoát 10,000 USDY",{asset:"AQUA"}).map(p=>p.text).join("")).toBe("Thoát 10,000 AQUA");
+  });
+  it("strikes out a wish that was taken back",()=>{
+    expect(read("Bán gấp 10,000 USDY",{show:["schedule","sizes"]},"không vội")[0]).toEqual({text:"Bán "});
+    expect(read("Bán gấp 10,000 USDY",{show:["schedule","sizes"]},"không vội")[1]).toEqual({text:"gấp",part:"past"});
+    expect(read("Bán gấp 10,000 USDY",{show:["routes"]},"gấp")[1]).toEqual({text:"gấp",part:"lead"});
+  });
+  it("hands over to a new sentence only when it names its own sale",()=>{
+    const first=askFor("Exit 10,000 USDY",terms)!;
+    expect(askFor("What if I held only 1,000?",{...terms,amount:1000},first)).toBe(first);
+    expect(askFor("Exit 5,000 AQUA",{asset:"AQUA",amount:5000,limit:1},first)).toBe("Exit {5,000} {AQUA}");
+    expect(askFor("Get me out",terms)).toBeUndefined();expect(template("x ".repeat(90)+"10,000 USDY",terms)).toBeUndefined();
+  });
+  it.each([["Bán gấp trong hôm nay","routes"],["I must be out today","routes"],["Không vội","schedule"],["I am not in a hurry","schedule"],["What about the rest?","schedule"],["Phân vân, nên bán hay giữ?","options"],["Not sure, sell or hold?","options"],["Exit 10,000 USDY",undefined]])("%s",(words,lead)=>expect(leaning(words)?.show[0]).toBe(lead));
 });

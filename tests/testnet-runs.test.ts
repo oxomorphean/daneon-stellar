@@ -5,8 +5,8 @@ import { units } from "@/lib/payments/amount";
 import * as blend from "@/lib/settlement/blend";
 import * as ledger from "@/lib/settlement/ledger";
 import { quote } from "@/lib/settlement/payments";
-import { buildRun, nextGroup, settled } from "@/lib/settlement/runs";
-import { missingOnTestnet } from "@/lib/settlement/strategy";
+import { buildRun, settled } from "@/lib/settlement/runs";
+import { missingOnTestnet, nextGroup, signatures } from "@/lib/settlement/strategy";
 import { build, sampleDesk } from "@/lib/sim/desk";
 import { nowSeconds } from "@/lib/stellar/network";
 
@@ -28,6 +28,7 @@ it("groups steps the way one signature can cover them",()=>{
   expect(nextGroup(loop,2,false).map(n=>n.id)).toEqual(["more"]);
   expect(nextGroup(loop,3,false).map(n=>n.id)).toEqual(["again"]);
   expect(nextGroup(loop,0,true).map(n=>n.id)).toEqual(["lend"]);
+  expect([0,2,3,4].map(done=>signatures(loop,done))).toEqual([3,2,1,0]);
 });
 it("keeps strategies with other tokens off Testnet",()=>{
   expect(missingOnTestnet(loop)).toEqual([]);

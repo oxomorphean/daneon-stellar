@@ -15,8 +15,10 @@ const web=globalThis.fetch;
 globalThis.fetch=(input,init)=>input==="/api/testnet" ? Promise.resolve(Response.json({enabled:true})) : web(input,init);
 
 const link=(hash:string)=>"https://stellar.expert/explorer/testnet/tx/"+hash, signal=AbortSignal.timeout(150_000);
-const whole=await getExit(asset,"token",parts(amount)), first=outs(whole), gap=between(first,limit);
-const all=[...first,...(gap.length ? outs(await getExit(asset,"token",gap)) : [])].sort((a,b)=>a.size-b.size), full=first.at(-1)!, best=biggest(all,limit), rate=whole.rate!;
+const whole=await getExit(asset,"token",parts(amount)), first=outs(whole), rate=whole.rate!;
+let all=first;
+for (let i=0;i<3;i++) { const gap=between(all,limit,10/rate);if (gap.length) all=[...all,...outs(await getExit(asset,"token",gap))].sort((a,b)=>a.size-b.size); }
+const full=first.at(-1)!, best=biggest(all,limit);
 const rest=split(full,best), wait=rest && waiting(Number(rest.left),rate,await getRest(asset,rest.left as never,rest.past as never));
 const exit=exitOf({asset,full,all,first:best,rate,limit,wait:wait && {amount:rest!.left,price:wait.price}});
 console.log("Mainnet: all at once",full.got,"USDC, -"+full.cost?.toFixed(2)+"%. Plan:",exit.sell,exit.wait);

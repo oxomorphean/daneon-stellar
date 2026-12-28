@@ -9,7 +9,7 @@ import { disposableSigner, type Signer } from "../stellar/sign";
 import { requireState, SettlementError } from "./errors";
 import { builder, readJson } from "./ledger";
 import { runtime } from "./service";
-import { review, submit, type Stage } from "./submission";
+import { memory, review, submit, type Stage } from "./submission";
 import type { TransactionReceipt } from "./testnet";
 
 // Testnet has no USDY and nobody to buy it. A replay issues test copies of the token and of USDC, and offers to buy
@@ -38,11 +38,6 @@ export function exitOps(holder:string,{token,usdc}:Assets,{sell,wait}:Pick<Exit,
     ...(wait ? [Operation.manageSellOffer({selling:token,buying:usdc,amount:wait.amount,price:ratio(units(wait.price),SCALE),offerId:"0"})] : [])];
 }
 
-/** This tab is the only place that knows these keys, so an unfinished replay needs no record on disk. */
-function memory():Journal {
-  const rows=new Map<string,string>();
-  return {getItem:key=>rows.get(key)??null,setItem:(key,value)=>{rows.set(key,value);},removeItem:key=>{rows.delete(key);}};
-}
 async function send(signer:Signer,store:Journal,ops:xdr.Operation[],signal:AbortSignal,stage:Stage=()=>{}) {
   const [account,fees,latest]=await Promise.all([testnet.getAccount(signer.source),testnet.getFeeStats(),testnet.getLatestLedger()]);
   const {ledgers}=await testnet.getLedgers({startLedger:latest.sequence,pagination:{limit:1}}), closed=Number(ledgers[0]?.headerXdr.header.scpValue.closeTime);
@@ -56,14 +51,15 @@ export type Replay={/** Signs the plan: sell now and leave the rest waiting. */ 
   /** Tries everything in one sale at the same loss limit. Resolves with the hash the ledger refused, or with what it brought. */
   sellAll:(floor:string,signal:AbortSignal)=>Promise<{hash:string;refused:boolean}>};
 
-/** Copies the market onto Testnet and hands the holding to a new throwaway wallet. */
-export async function openReplay(exit:Exit,signal:AbortSignal):Promise<Replay> {
+/** Copies the market onto Testnet and hands the holding to a new throwaway wallet. `made` hears of each finished part: the wallet, its two tokens, then the buyers. */
+export async function openReplay(exit:Exit,signal:AbortSignal,made:(hash?:string)=>void=()=>{}):Promise<Replay> {
   await Promise.all([ensureTestnet(),runtime.issuer(signal)]);
   const holder=disposableSigner(Keypair.random()), issuer=disposableSigner(Keypair.random()), assets=copies(exit.asset,issuer.source), store=memory(), bank=memory();
   await readJson(FRIEND_BOT+"/?addr="+holder.source,signal);
   await found(holder.source,signal);
-  await send(holder,store,openingOps(issuer.source,assets),signal);
-  await send(issuer,bank,marketOps(holder.source,assets,exit),signal);
+  made();
+  made((await send(holder,store,openingOps(issuer.source,assets),signal)).hash);
+  made((await send(issuer,bank,marketOps(holder.source,assets,exit),signal)).hash);
   return {
     sign:(signal,stage)=>send(holder,store,exitOps(holder.source,assets,exit),signal,stage),
     async sellAll(floor,signal) {

@@ -9,7 +9,7 @@ import { amount, builder, coin, horizon, snapshot, type View } from "./ledger";
 import { openLine, swap } from "./payments";
 import { poolFor } from "./pool";
 import { runtime, type Runtime } from "./service";
-import type { RunService, RunReview } from "./strategy";
+import { isBlend, nextGroup, type RunService, type RunReview } from "./strategy";
 import { check, pending, review, submit, type RecordTx } from "./submission";
 import { archive, savedSchema } from "./runJournal";
 import type { Journal } from "../stellar/pending";
@@ -17,18 +17,6 @@ import type { Journal } from "../stellar/pending";
 import type { TransactionReceipt } from "./testnet";
 
 const text=(n:number)=>n.toFixed(7);
-const isBlend=(n:Node)=>n.kind==="supply" || n.kind==="borrow";
-/** The next steps one signature can cover. A contract call must be alone in its transaction. */
-export function nextGroup(nodes:Node[],done:number,single:boolean) {
-  const steps:Node[]=[];
-  for (const node of nodes.slice(done+1)) {
-    const lead=steps.find(n=>n.kind!=="keep");
-    if (lead && node.kind!=="keep" && isBlend(lead)!==isBlend(node)) break;
-    steps.push(node);
-    if (single) break;
-  }
-  return steps;
-}
 
 type Swapped={step:string;pool:boolean};
 type Approval={record:RecordTx;signer:Signer;issuer:string};
@@ -138,6 +126,7 @@ export function createRuns(io:Runtime) {
     terms:(signal)=>guard(async()=>(await import("./preview")).termsFor(io,signal)),
     preview:({nodes},signal)=>guard(async()=>(await import("./preview")).previewFor(io,nodes,signal)),
     pending:()=>guard(async()=>pending(io.store())?.hash),
+    fund:(ask,signal)=>guard(async()=>(await import("./fund")).fundFor(io,ask,signal)),
     prepare:(ask,signal)=>guard(async()=>{
       const {nodes,done,single,run}=structuredClone(ask);
       requireState(!pending(io.store()),"unavailable");

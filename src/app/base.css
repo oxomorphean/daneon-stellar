@@ -643,37 +643,4 @@ body:has(.pay[open]) { overflow: hidden; }
 .fc-line b { font-size: 19px; font-weight: 700; letter-spacing: -.03em; }
 .fc-line a { color: var(--ink); font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
 @media (max-width: 759px) { .fc-line { gap: 0 18px; margin-top: 8px; font-size: 14px; } .fc-line b { font-size: 16px; } }
-/* Money is the sun, the cost of getting out is the shadow crossing it. */
-.eclipse { position: relative; display: block; width: var(--d); height: var(--d); border-radius: 50%; background: radial-gradient(circle at 42% 34%, #FFD23F, #FF9500 48%, #FF6A00); overflow: hidden; }
-.eclipse i { position: absolute; inset: -1px; border-radius: 50%; background: #2A1408; transform: translateX(var(--away)); transition: transform .7s cubic-bezier(.3,.9,.3,1); }
-.eclipse[data-total=true] { overflow: visible; box-shadow: 0 0 calc(var(--d) * .06) 1px #FFD879, 0 0 calc(var(--d) * .26) rgb(255 140 0 / .75); }
-
-.corona { position: relative; isolation: isolate; display: grid; justify-items: center; gap: 26px; padding: 40px 26px 20px; border-radius: 34px; overflow: hidden; background: linear-gradient(#FFFFFF, #FFF8E8 45%, #FFE9B8); box-shadow: inset 0 0 0 1px rgb(120 60 0 / .07); transition: color .4s; }
-.corona::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#2A1408, #5A1F06 60%, #A93600); opacity: 0; transition: opacity .55s; }
-.corona[data-total=true] { color: var(--white); }
-.corona[data-total=true]::before { opacity: 1; }
-.corona-sun { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 3vw, 44px); width: 100%; min-width: 0; }
-.corona-sun .eclipse { --d: clamp(170px, 16vw, 230px); flex: none; }
-.corona-sun p { display: grid; min-width: 0; }
-.corona-sun b { font-size: clamp(38px, 4.4vw, 64px); font-weight: 700; line-height: 1.05; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
-.corona-sun p span { max-width: 13ch; margin-top: 6px; font-size: 16px; line-height: 1.35; }
-.corona ol { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
-.corona li button { display: grid; justify-items: center; gap: 2px; width: 100%; padding: 12px 2px 10px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-.corona li button:hover { background: rgb(255 255 255 / .5); }
-.corona li button[aria-pressed=true] { background: rgb(255 255 255 / .82); box-shadow: 0 0 0 1px rgb(120 60 0 / .14); }
-.corona[data-total=true] li button:hover { background: rgb(255 255 255 / .1); }
-.corona[data-total=true] li button[aria-pressed=true] { background: rgb(255 255 255 / .16); box-shadow: 0 0 0 1px rgb(255 255 255 / .4); }
-.corona li .eclipse { --d: 38px; margin-bottom: 7px; }
-.corona li b { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
-.corona li span:not(.eclipse) { font-size: 14px; }
-.corona[data-waiting=true] .eclipse { animation: asking 1.4s infinite alternate ease-in-out; }
 @keyframes asking { to { opacity: .55; } }
-
-@media (max-width: 759px) {
-  .corona { gap: 18px; padding: 24px 12px 16px; border-radius: 26px; }
-  .corona-sun .eclipse { --d: 128px; }
-  .corona-sun b { font-size: 38px; } .corona-sun p span { font-size: 14px; }
-  .corona li .eclipse { --d: 30px; } .corona li b { font-size: 13px; } .corona li span:not(.eclipse) { font-size: 12px; }
-}
-@media (max-width: 374px) { .corona { padding-inline: 6px; } .corona-sun .eclipse { --d: 104px; } .corona li b { font-size: 12px; letter-spacing: -.04em; } .corona li span:not(.eclipse) { font-size: 11px; letter-spacing: -.03em; } }
-@media (prefers-reduced-motion: reduce) { .eclipse, .eclipse i, .corona, .corona::before { animation: none !important; transition: none !important; } }

@@ -3,7 +3,7 @@ import { decimal } from "../payments/amount";
 import { ensureTestnet } from "../stellar/network";
 import type { Journal } from "../stellar/pending";
 import type { Signer } from "../stellar/sign";
-import { currentAccount, currentSigner } from "./session";
+import { currentAccount, currentSigner, testWallet } from "./session";
 import { guard, requireState } from "./errors";
 import { address, balancesOf, CIRCLE, readJson, snapshot } from "./ledger";
 import { blend } from "./blend";
@@ -16,12 +16,14 @@ export type Runtime={
   store:()=>Journal;
   connect:()=>Promise<Signer>;
   source?:()=>Promise<string>;
+  /** The wallet in use is a throwaway one of this tab. */
+  throwaway?:()=>boolean;
   issuer:(signal:AbortSignal)=>Promise<string>;
   exclusive:<T>(run:()=>Promise<T>)=>Promise<T>;
 };
 
 export const runtime:Runtime={
-  store:()=>window.localStorage,connect:currentSigner,
+  store:()=>window.localStorage,connect:currentSigner,throwaway:()=>!!testWallet.address(),
   async source(){
     const account=await currentAccount();
     requireState(account?.network==="testnet","unavailable");

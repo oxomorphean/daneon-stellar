@@ -5,6 +5,7 @@ import { composeLocally } from "@/lib/canvas/local";
 import type { Live } from "@/lib/market/types";
 import { brief, hideAddresses, maskAddresses, shorten, walletLoan, walletSchema, type Wallet } from "@/lib/wallet/wallet";
 import { streamType } from "@/lib/canvas/deepseek";
+import { bringsOther, sameSale } from "@/lib/exit/sell";
 import { useRead } from "../strategy/useMarket";
 
 /** `before` is what a strategy looked like until the last rewrite, so both can be drawn. */
@@ -12,7 +13,7 @@ export type Item={block:Block;assumed:boolean;touched:number;before?:Block};
 /** A block made by the app, checked when it is added. */
 export type Draft={id:string}&Record<string,unknown>;
 export type Step={id:string;name:string};
-export type Made={id:string;title:string;type:Block["type"];gone?:boolean};
+export type Made={id:string;title:string;type:Block["type"];gone?:boolean;/** Laid out anew with the figures it had. */same?:boolean};
 export type Read={address:string;data?:Wallet;error?:string;loading:boolean};
 /** The model knows wallets as w1, w2. People see the start and end of the address. */
 export const named=(wallets:Record<string,Read>,words:string)=>words.replace(/\bw[1-9]\d?\b/g,id=>wallets[id] ? shorten(wallets[id].address) : id);
@@ -37,7 +38,7 @@ async function* events(response:Response):AsyncGenerator<CanvasEvent> {
 export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** What the person holds and has run, without an address. */context?:()=>object}) {
   const {t,locale}=useLanguage();
   const [asked,setAsked]=useState(live), [version,setVersion]=useState(0);
-  const [items,setItems]=useState<Item[]>([]), [past,setPast]=useState<{list:Item[][];key:string}>({list:[],key:""});
+  const [items,setItems]=useState<Item[]>([]), [past,setPast]=useState<{list:{items:Item[];/** The chat that went with a board that was cleared. */turns?:Turn[]}[];key:string}>({list:[],key:""});
   const [turns,setTurns]=useState<Turn[]>([]), [busy,setBusy]=useState(false), [coming,setComing]=useState<Start>();
   const [focus,aim]=useState<string>(), [step,setStep]=useState<Step>(), [wallets,setWallets]=useState<Record<string,Read>>({});
   const count=useRef(0), running=useRef<AbortController>(undefined), names=useRef(new Map<string,string>());
@@ -50,7 +51,7 @@ export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** W
   const measured=useMemo(()=>seen && readings(seen),[seen]);
   const market={now:measured??sampleReadings,real:!!measured,asked,version,loading:reading.loading,error:reading.error};
 
-  function keep(key="") { setPast(old=>key && key===old.key ? old : {list:[...old.list.slice(-19),items],key}); }
+  function keep(key="",turns?:Turn[]) { setPast(old=>key && key===old.key ? old : {list:[...old.list.slice(-19),{items,turns}],key}); }
   function place(block:Block,assumed:boolean) {
     const touched=++count.current;
     setItems(old=>old.some(i=>i.block.id===block.id) ? old.map(i=>i.block.id===block.id ? {block,assumed,touched,before:block.type==="strategy" ? i.block : undefined} : i) : [...old,{block,assumed,touched}]);
@@ -102,9 +103,11 @@ export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** W
   function undo() {
     const previous=past.list.at(-1);
     if (!previous || busy) return;
-    setPast({list:past.list.slice(0,-1),key:""});setItems(previous);setFocus(undefined);
+    setPast({list:past.list.slice(0,-1),key:""});setItems(previous.items);setFocus(undefined);
+    if (previous.turns) setTurns(previous.turns);
   }
-  function clear() { if (busy) return; if (items.length) keep();setItems([]);setTurns([]);setFocus(undefined); }
+  /** The earlier board comes back with undo, and its chat with it. An answer on its way is dropped. */
+  function clear() { if (busy) stop();if (items.length) keep("",turns);setItems([]);setTurns([]);setFocus(undefined); }
   function stop() { running.current?.abort(); }
 
   /** `shown` is the example on screen. It becomes the person’s own only if the answer changes it. */
@@ -117,7 +120,8 @@ export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** W
     setTurns(old=>[...old.slice(-19),{id,ask:maskAddresses(text),sent,say:"",made:[]}]);
     if (holdsSecret(text)) { setTurns(old=>old.map(turn=>turn.id===id ? {...turn,ask:t("(đã ẩn)","(hidden)")} : turn));fail("Never share a secret key or recovery phrase.");return; }
     if (hidden.wrong) { fail("This is not a valid Stellar address. Check for a missing character.");return; }
-    const sample=!items.length && smart ? shown : [], blocks=[...sample,...items.map(i=>i.block)], controller=running.current=new AbortController();
+    // Words with money of their own are about something else, so the model is not shown the example.
+    const sample=!items.length && smart && !hidden.ids.length && !bringsOther(sent,shown.map(b=>"asset" in b ? b.asset : undefined)) ? shown : [], blocks=[...sample,...items.map(i=>i.block)], controller=running.current=new AbortController();
     const finish=()=>{ running.current=undefined;setBusy(false);setComing(undefined);setFocus(undefined);edit(turn=>({...turn,reading:false})); };
     setBusy(true);
     if (sample.length) setItems(sample.map(block=>({block,assumed:false,touched:0})));
@@ -145,8 +149,9 @@ export function useCanvas({smart,live,context}:{smart:boolean;live:boolean;/** W
         block={...rest,...real};exact=true;
       }
       if (sample.some(b=>b.id===block.id)) edited=true;
-      place(block,!exact && assumes(block,words,blocks.find(b=>b.id===block.id)));
-      edit(turn=>({...turn,made:[...turn.made.filter(m=>m.id!==block.id),{id:block.id,title:block.title,type:block.type}]}));
+      const old=blocks.find(b=>b.id===block.id), same=block.type==="exit" && old?.type==="exit" && sameSale(block,old);
+      place(block,!exact && assumes(block,words,old));
+      edit(turn=>({...turn,made:[...turn.made.filter(m=>m.id!==block.id),{id:block.id,title:block.title,type:block.type,same}]}));
     };
     if (!smart) {
       const [name]=hidden.ids, block=name ? checkBlock({id:"wallet",type:"wallet",title:t("Ví","Wallet"),wide:true,wallet:name}) : composeLocally(sent,locale==="vi");

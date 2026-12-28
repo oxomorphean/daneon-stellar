@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { Networks, TransactionBuilder } from "@stellar/stellar-sdk/base";
+import { fakeTestnet } from "./testnet";
 
 const real=process.env.LIVE_AI==="1" || process.env.LIVE_MARKETS==="1";
 const home="http://127.0.0.1:3412/";
@@ -27,13 +29,13 @@ async function model(page:Page,...answers:object[][]) {
 }
 // What selling returns, so no test depends on the network: SHX loses 4.94%, everything else 0.02%.
 // Only 1,000 USDY find a buyer. What is left loses 80% through XLM.
-const sales=(page:Page)=>page.route("**/api/trade",route=>{
+const sales=(page:Page,market={/** USDY that finds a buyer. */buyers:1000,/** How far the page's clock was moved. */ahead:0})=>page.route("**/api/trade",route=>{
   const ask=route.request().postDataJSON();
-  if (ask.kind==="rest") return route.fulfill({json:{at:Date.now(),asset:ask.asset,ask:.505,detour:{received:String(ask.amount*.1),path:[ask.asset,"XLM","USDC"]}}});
-  if (ask.kind==="pace") return route.fulfill({json:{at:Date.now(),asset:ask.asset,daily:200,trend:1.2}});
+  if (ask.kind==="rest") return route.fulfill({json:{at:Date.now()+market.ahead,asset:ask.asset,ask:.505,detour:{received:String(ask.amount*.1),path:[ask.asset,"XLM","USDC"]}}});
+  if (ask.kind==="pace") return route.fulfill({json:{at:Date.now()+market.ahead,asset:ask.asset,daily:200,trend:1.2}});
   if (ask.kind!=="exit") return route.fulfill({status:502,json:{message:"The market source did not respond."}});
-  return route.fulfill({json:{at:Date.now(),asset:ask.asset,rate:.5,rows:ask.sizes.map((size:string)=>{
-    const sold=ask.unit==="token" ? Number(size) : Number(size)/.5, kept=ask.asset==="SHX" ? .9506 : ask.asset==="USDY" ? Math.min(1,1000/sold) : .9998;
+  return route.fulfill({json:{at:Date.now()+market.ahead,asset:ask.asset,rate:.5,rows:ask.sizes.map((size:string)=>{
+    const sold=ask.unit==="token" ? Number(size) : Number(size)/.5, kept=ask.asset==="SHX" ? .9506 : ask.asset==="USDY" ? Math.min(1,market.buyers/sold) : .9998;
     return {size,sold:String(sold),received:String(Number((sold*.5*kept).toFixed(7))),via:["XLM"]};})}});
 });
 const openPortfolio=async(page:Page)=>{await page.locator(".account summary").click();await page.locator(".account-foot").getByRole("button",{name:"Danh mục"}).click();};
@@ -68,15 +70,63 @@ test.describe("The AI canvas",()=>{
     await expect(block(page,"loan").locator(".verdict")).toHaveText("An toàn");
   });
 
-  test("starts as one input with three examples and nothing else",async({page})=>{
+  test("shows a sentence becoming an interface, with the chat on the right",async({page})=>{
+    const reads:string[]=[];page.on("request",r=>{ if (r.url().endsWith("/api/trade")) reads.push(r.postData()??""); });
     await sales(page);await page.goto(home);
     await expect(page.locator("#ask")).toBeInViewport({ratio:1});
-    await expect(page.locator(".chat-tries button")).toHaveText(["Thoát USDY","Hedge XLM","Rổ BTC / ETH"]);
-    // It stays that way: nothing plays by itself.
-    await page.waitForTimeout(1500);
+    await expect(page.locator(".chat-tries button b")).toHaveText(["Thoát USDY","Hedge XLM","Rổ BTC / ETH"]);
+    const show=page.locator(".show"), chat=(await page.locator(".chat").boundingBox())!, view=(await show.boundingBox())!;
+    expect(chat.x).toBeGreaterThanOrEqual(view.x+view.width);
+    // Words first, then the parts they turn into.
+    await expect(show.locator(".show-ask")).toHaveText("Thoát 10,000 USDY, lỗ tối đa 1%");
+    await expect(show.locator("[data-piece=bars]")).toHaveAttribute("data-off","false",{timeout:8000});
+    await expect(show.locator(".show-result")).toHaveAttribute("data-off","false",{timeout:8000});
+    // Pointing at an example in the chat shows that one, and it can be taken from here.
+    await page.getByRole("group",{name:"Ví dụ"}).getByRole("button",{name:"Hedge XLM"}).hover();
+    await expect(show.locator(".strat-node[data-off=false]")).toHaveCount(6,{timeout:9000});
+    // It is a picture. Nothing is asked for the person, and no market read is spent on it.
+    expect(reads).toEqual([]);
     await expect(page.locator(".board, .chat-next, .chat-turn, .canvas-live")).toHaveCount(0);
-    await expect(page.getByRole("navigation")).toHaveCount(0);
     expect(await page.locator(".canvas a[href^='/']").count()).toBe(0);
+    await show.getByRole("button",{name:"Thử câu này"}).click();
+    await expect(page.locator(".chat-ask")).toHaveText(["Bán nửa, short XLM trên Blend, vốn 100 XLM"]);
+    await expect(show).toHaveCount(0);
+  });
+
+  test("fits every opening picture on small and large screens, and stands still when asked",async({page})=>{
+    await page.emulateMedia({reducedMotion:"reduce"});
+    for (const [width,height] of [[320,640],[390,844],[1024,700],[1440,900]]) {
+      await page.setViewportSize({width,height});await page.goto(home);
+      for (const name of ["Thoát USDY","Hedge XLM","Rổ BTC / ETH"]) {
+        await page.getByRole("group",{name:"Ví dụ"}).getByRole("button",{name,exact:true}).focus();
+        await expect(page.locator(".show-result").first()).toHaveAttribute("data-off","false");
+        await expect.poll(()=>page.evaluate(()=>{
+          const made=document.querySelector(".show-made")!.getBoundingClientRect(), show=document.querySelector(".show")!.getBoundingClientRect(), act=document.querySelector(".show > .act")!.getBoundingClientRect();
+          return made.left>=show.left && made.right<=show.right && made.bottom<=act.top && document.documentElement.scrollWidth<=innerWidth;
+        }),name+" at "+width).toBe(true);
+      }
+    }
+  });
+
+  test("goes home from the logo and can bring the board back",async({page})=>{
+    await sales(page);await page.goto(home);
+    const logo=page.getByRole("button",{name:"DaNeon, về trang chủ"});
+    await example(page,"Hedge XLM");
+    await expect(block(page,"ex_cover")).toBeVisible();
+    await logo.click();
+    await expect(page.locator(".show")).toBeVisible();
+    // A board of one's own is one undo away, also from the portfolio.
+    await model(page,[put(loan),done]);
+    await say(page,"Vay 40%");
+    await expect(block(page,"loan")).toBeVisible();
+    await openPortfolio(page);
+    await expect(page).toHaveURL(/\/portfolio$/);
+    await page.goBack();
+    await logo.click();
+    await expect(page).toHaveURL(home);
+    await expect(page.locator(".show")).toBeVisible();
+    await page.getByRole("button",{name:"Hoàn tác"}).click();
+    await expect(block(page,"loan")).toBeVisible();
   });
 
   test("leads through an example one sentence at a time",async({page})=>{
@@ -86,11 +136,17 @@ test.describe("The AI canvas",()=>{
     await expect(page.locator(".chat-ask")).toHaveText(["Thoát 10,000 USDY, lỗ tối đa 1%"]);
     await expect(page.locator(".chat-next button")).toHaveCount(2);
     await live(page);
-    await expect(made.getByTestId("plan-now")).toBeVisible();
+    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 1,000, chờ bán 9,000");
+    await expect(page.locator(".chat-turn").last()).toContainText("Trong ngưỡng 1%, bán ngay được 1,000 USDY, nhận 500 USDC. Bán hết một lần mất 90.00%, còn 500 USDC.");
     await expect(made.getByTestId("plan-wait")).toHaveCount(0);
     await next(page,"Phần còn lại thì sao?");
     await expect(made.getByTestId("plan-wait")).toContainText("ít nhất 23 ngày");
-    await expect(page.locator(".chat-turn").last()).toContainText("Đã thêm các cách xử lý phần chưa bán được.");
+    await expect(page.locator(".chat-turn").last()).toContainText("Phần còn lại chờ bán dần, xếp theo ngày.");
+    await next(page,"Nếu cần ra gấp hôm nay?");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Ra hết ngay còn 1,400 USDC");
+    await expect(made.locator(".exit-part").first()).toContainText("cần ra gấp");
+    await next(page,"Nếu chỉ giữ 1,000 USDY?");
+    await expect(made.locator(".asked")).toHaveText("Thoát 1,000 USDY, lỗ tối đa 1%");
     await next(page,"So với USTRY và CETES");
     await expect(block(page,"ex_peers").getByRole("heading")).toBeInViewport();
     // One button signs both orders. Starting over goes back to the input.
@@ -111,13 +167,15 @@ test.describe("The AI canvas",()=>{
     await expect(page.locator(".market")).toHaveCount(0);
     await next(page,"Nếu thị trường giảm 35%?");
     await expect(page.locator(".chat-turn .facts").last()).toContainText("→",{timeout:15_000});
-    await next(page,"Chạy batch");
+    await expect(made.locator(".run")).toContainText("BTC, ETH, AQUA chưa có trên Testnet");
+    await next(page,"Chạy trong ví demo");
     await expect(made.locator(".strat-node[data-run=done]")).toHaveCount(8,{timeout:30_000});
     await made.getByRole("slider",{name:"Giá BTC"}).fill("-10");
     await expect(made.locator(".strat-node[data-run]")).toHaveCount(0);
     await made.getByRole("button",{name:/^Sửa với AI/}).click();
     await say(page,"đổi sang vay 45%");
-    await expect(page.locator(".chat-tag")).toHaveCount(0);
+    // What was asked in the example stays above the person's own request.
+    await expect(page.locator(".chat-ask")).toHaveText([/^Rổ BTC, ETH, DCA AQUA/,"Nếu thị trường giảm 35%?","Chạy trong ví demo","đổi sang vay 45%"]);
     expect(sent[0]).toMatchObject({focus:"ex_basket",blocks:[{id:"ex_basket",moves:{BTC:-10}}]});
   });
 
@@ -155,17 +213,107 @@ test.describe("The AI canvas",()=>{
     await expect(made.getByRole("button",{name:"Lấy giá thật"})).toBeVisible();
     await live(page);
     await expect(made.getByTestId("exit-cost")).toHaveText("\u221290.00%");
-    await expect(made.getByTestId("exit-got")).toHaveText("Bán 10,000 USDY, nhận 500 USDC");
+    await expect(made.getByTestId("exit-got")).toHaveText("Bán 10,000 USDY một lần, nhận 500 USDC");
+    // One signature sells what fits and offers the rest, right under the answer.
+    await expect(made.getByRole("region",{name:"Ký trên Testnet"})).toContainText("Một chữ ký cho cả hai lệnh");
     await unfold(page,"out");
     await expect(made.getByTestId("exit-lost")).toContainText("4,500");
     await expect(made.getByTestId("exit-best")).toContainText("1,000 USDY");
-    await made.getByRole("button",{name:"Đặt lệnh bán 1,000 USDY"}).click();
-    await expect(block(page,"sell_usdy").getByRole("textbox",{name:"Bạn trả, USDY"})).toHaveValue("1000");
     await expect(page).toHaveURL(home);
   });
 
+  test("takes any size typed in, says why it refuses one, and keeps the slider under the finger",async({page})=>{
+    await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1}),done]);
+    await sales(page);await page.goto(home);
+    await say(page,"Thoát 10,000 USDY, lỗ tối đa 1%");await live(page);
+    const made=block(page,"out"), held=made.getByRole("textbox",{name:"Đang giữ, USDY"}), slider=made.getByRole("slider",{name:"Đang giữ"});
+    await held.fill("50000");await page.keyboard.press("Enter");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 1,000, chờ bán 49,000");
+    await held.fill("0");await page.keyboard.press("Enter");
+    await expect(made.getByRole("alert")).toHaveText("Phải lớn hơn 0");
+    await expect(held).toHaveValue("50,000");
+    const limit=made.getByRole("textbox",{name:"Ngưỡng lỗ, %"});
+    await limit.fill("60");await page.keyboard.press("Enter");
+    await expect(made.getByRole("alert").last()).toHaveText("Nhập từ 0.1 đến 20");
+    // The ends of the slider stay where they are while it moves.
+    const top=await slider.getAttribute("max"), tall=(await made.boundingBox())!.height;
+    await slider.fill("20000");
+    // While the new quotes load the block keeps its height.
+    expect(Math.abs((await made.boundingBox())!.height-tall)).toBeLessThan(60);
+    await expect(held).toHaveValue("20,000");
+    expect(await slider.getAttribute("max")).toBe(top);
+  });
+
+  test("keeps what the chat said, and shows one set of figures at a time",async({page})=>{
+    const out={id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1};
+    await model(page,[words("Xếp theo từng cỡ bán."),put(out),done],[words("Đã đổi ngưỡng."),put({...out,limit:20,amount:2000}),done]);
+    await sales(page);await page.goto(home);
+    await say(page,"Thoát 10,000 USDY, lỗ tối đa 1%");await live(page);
+    const first="Trong ngưỡng 1%, bán ngay được 1,000 USDY, nhận 500 USDC. Bán hết một lần mất 90.00%, còn 500 USDC.";
+    await expect(page.getByTestId("exit-said")).toHaveText(first);
+    await say(page,"còn 2,000 USDY, chịu lỗ 20%");
+    await expect(page.getByTestId("exit-said")).toContainText("Trong ngưỡng 20%");
+    await expect(page.locator(".exit-said").first()).toHaveText(first);
+    // Undo after starting over brings the board back together with its chat.
+    await page.getByRole("button",{name:"Làm mới"}).click();
+    await example(page,"Hedge XLM");
+    await expect(block(page,"ex_cover")).toBeVisible();
+    await page.getByRole("button",{name:"Hoàn tác"}).click();
+    await expect(block(page,"out")).toBeVisible();
+    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 10,000 USDY, lỗ tối đa 1%","còn 2,000 USDY, chịu lỗ 20%"]);
+  });
+
+  test("moves to a new block below the fold, and leaves an example out of a request about other money",async({page})=>{
+    const sent=await model(page,[words("Vay trên Blend."),put(loan),done],[words("So phí thoát."),put(compare),done],[words("Gửi Blend."),put({...strategy,id:"earn",amount:2000,asset:"USDC",legs:[leg("lend","supply",["wallet",70]),leg("cash","keep",["wallet",30])],metrics:[]}),done]);
+    await page.setViewportSize({width:1440,height:700});
+    await page.goto(home);
+    await say(page,"thế chấp 10000 XLM vay 40%");
+    await expect(block(page,"loan")).toBeVisible();
+    await say(page,"so phí thoát SHX và XLM");
+    await expect(block(page,"cmp").getByRole("heading")).toBeInViewport();
+    await page.getByRole("button",{name:"Làm mới"}).click();
+    await example(page,"Hedge XLM");
+    await say(page,"what is the safest way to earn on 2000 USDC?");
+    const made=block(page,"earn");
+    await expect(made).toBeVisible();
+    expect(sent[2].blocks).toEqual([]);
+    await expect(block(page,"ex_cover")).toHaveCount(0);
+    // Dollars that are only lent have no price risk to show or to ask about.
+    await expect(made.locator(".strat-kpi")).not.toContainText("Delta");
+    await expect(page.locator(".chat-next button")).toHaveText(["Gửi hết vào Blend","Thêm 20% BTC"]);
+  });
+
+  test("lays an exit out for what the person wants, and keeps the sentence tied to it",async({page})=>{
+    const out={id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1}, ask="Cần gấp, thoát {10k} {USDY}, lỗ tối đa {1}%";
+    await model(page,[words("Gấp nên xếp các đường ra ngay."),put({...out,show:["routes","sizes"],because:"Cần gấp",ask}),done],[words("Xếp theo ngày."),put({...out,show:["schedule"],because:"không vội",ask}),done],[words("Đặt cạnh nhau."),put({...out,show:["options"],because:"nên bán hay giữ",ask}),done]);
+    await sales(page);await page.goto(home);
+    await say(page,"Cần gấp, thoát 10k USDY, lỗ tối đa 1%");await live(page);
+    const made=block(page,"out"), said=made.locator(".asked");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Ra hết ngay còn 1,400 USDC");
+    await expect(made.getByTestId("route-pair")).toContainText("1,400.00 USDC");
+    await expect(made.getByTestId("route-all")).toContainText("\u221290.00%");
+    await expect(made.locator(".exit-part").first()).toHaveAttribute("data-panel","routes");
+    // A word leads to its control, and the control writes back into the sentence.
+    await said.getByRole("button",{name:"lỗ tối đa 1%"}).click();
+    const limit=made.getByRole("textbox",{name:"Ngưỡng lỗ, %"});
+    await expect(limit).toBeFocused();
+    await limit.fill("3");await page.keyboard.press("Enter");
+    await made.getByRole("textbox",{name:"Đang giữ, USDY"}).fill("5000");await page.keyboard.press("Enter");
+    await expect(said).toHaveText("Cần gấp, thoát 5,000 USDY, lỗ tối đa 3%");
+    // A change of mind strikes the old wish and brings another layout.
+    await say(page,"Thôi không vội");
+    await expect(said.locator("s")).toHaveText("Cần gấp");
+    await expect(made.locator(".exit-part")).toHaveCount(1);
+    await expect(made.locator(".exit-days li")).toHaveCount(5);
+    await say(page,"Vậy nên bán hay giữ?");
+    for (const id of ["option-parts","option-now","option-hold"]) await expect(made.getByTestId(id)).toBeVisible();
+    await expect(made.getByTestId("option-hold")).toContainText("+1.2%");
+    await expect(page.getByTestId("exit-said")).toBeInViewport({ratio:1});
+    for (const width of [320,390,1024,1440]) { await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),"width "+width).toBeLessThanOrEqual(0); }
+  });
+
   test("offers one signature for the exit and can try again when Testnet is out of reach",async({page})=>{
-    await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1,rest:true}),done]);
+    await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1,show:["schedule","sizes"],because:"phần còn lại"}),done]);
     // Nothing leaves the test: every Testnet address is closed.
     let tries=0;
     await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,route=>{ tries++;return route.abort(); });
@@ -182,27 +330,132 @@ test.describe("The AI canvas",()=>{
     await expect(row.getByRole("alert")).toHaveText("Không kết nối được với Stellar Testnet.",{timeout:20_000});
     await expect(start).toBeEnabled();
     expect(tries).toBeGreaterThan(0);
+    // While Testnet takes its time, the wait says what it is doing and can be left.
+    await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,()=>{});
+    await start.click();
+    await expect(row.locator(".progress li")).toHaveText([/^Mở ví thử/,"Phát hành USDY và USDC thử",/^Đặt \d+ lệnh mua theo giá Mainnet/]);
+    await expect(row.locator(".progress [aria-current=step]")).toContainText("Mở ví thử");
+    await expect(row.locator(".progress small")).toHaveText("2 giây");
+    for (const width of [320,390,1440]) { await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0); }
+    await row.getByRole("button",{name:"Hủy"}).click();
+    await expect(row.locator(".progress")).toHaveCount(0);
+    await expect(start).toBeEnabled();
     // A holding that sells in full is one order.
     await made.getByRole("textbox",{name:"Đang giữ, USDY"}).fill("800");await page.keyboard.press("Enter");
-    await expect(row).toContainText("Chạy thật trên Testnet");
+    await expect(row).toContainText("Bán 800 USDY, đúng ngưỡng lỗ");
     await expect(row.getByRole("alert")).toHaveCount(0);
   });
 
-  test("places the exit in the demo wallet where signing is off",async({page})=>{
+  test("goes on with what was started while newer quotes arrive",async({page})=>{
+    const market={buyers:1000,ahead:0};
+    await page.clock.install();
     await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1}),done]);
+    await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,()=>{});
+    await sales(page,market);await page.goto(home);
+    await say(page,"Thoát 10,000 USDY, lỗ tối đa 1%");await live(page);
+    const made=block(page,"out"), row=made.getByRole("region",{name:"Ký trên Testnet"}), answer=made.getByTestId("exit-answer");
+    await expect(answer).toHaveText("Bán ngay 1,000, chờ bán 9,000");
+    // Quotes are read again after a minute. Signing begins ten seconds before that.
+    await page.clock.fastForward(50_000);
+    await row.getByRole("button",{name:"Ký thật trên Testnet"}).click();
+    await expect(row.locator(".progress")).toBeVisible();
+    await row.evaluate(el=>{el.setAttribute("data-same","true");});
+    await answer.evaluate(el=>{const seen:string[]=(window as unknown as {seen:string[]}).seen=[];new MutationObserver(()=>seen.push(el.textContent!)).observe(el,{childList:true,characterData:true,subtree:true});});
+    market.buyers=2500;market.ahead=62_000;
+    await page.clock.fastForward(12_000);
+    await expect(answer).toHaveText("Bán ngay 2,500, chờ bán 7,500");
+    // The old answer stands until the new one is known, and the copy under way is not thrown away.
+    expect(await page.evaluate(()=>(window as unknown as {seen:string[]}).seen.filter(s=>s.includes("Đang tìm")))).toEqual([]);
+    await expect(made.locator("[data-same]")).toHaveCount(1);
+    await expect(row.locator(".progress")).toBeVisible();
+    // Another question is another copy.
+    await made.getByRole("textbox",{name:"Đang giữ, USDY"}).fill("800");await page.keyboard.press("Enter");
+    await expect(row).toContainText("Bán 800 USDY, đúng ngưỡng lỗ");
+    await expect(row.locator(".progress")).toHaveCount(0);
+  });
+
+  test("signs a strategy from one button, which opens the wallet first",async({page})=>{
+    await model(page);
+    await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,()=>{});
+    await page.goto(home);
+    await example(page,"Hedge XLM");
+    const run=block(page,"ex_cover").locator(".run"), start=run.getByRole("button",{name:"Ký thật trên Testnet"});
+    await expect(run.getByRole("button")).toHaveCount(1);
+    await expect(run).toContainText("5 bước, 3 chữ ký");
+    await start.click();
+    await expect(run.locator(".progress li")).toHaveText([/^Mở ví thử/,"Đọc giá Testnet","Chuẩn bị chữ ký đầu tiên"]);
+    await expect(run.locator(".progress [aria-current=step]")).toContainText("Mở ví thử");
+    for (const width of [320,390,1440]) { await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0); }
+    await run.getByRole("button",{name:"Hủy"}).click();
+    await expect(run.locator(".progress")).toHaveCount(0);
+    await expect(start).toBeEnabled();
+  });
+
+  test("lowers a capital Testnet cannot fund, then swaps test XLM for it before the first signature",async({page})=>{
+    const short={id:"short",type:"strategy",title:"Short XLM",wide:true,amount:1000,asset:"USDC",shock:-30,days:30,show:["numbers","graph"],legs:[leg("lend","supply",["wallet",100])]};
+    await model(page,[put(short),done]);
+    const sent=await fakeTestnet(page);
+    await page.goto(home);
+    await say(page,"Tôi có 1,000 USDC");
+    const run=block(page,"short").locator(".run"), steps=run.locator(".progress li");
+    await run.getByRole("button",{name:"Ký thật trên Testnet"}).click();
+    await expect(steps).toHaveText([/^Mở ví thử/,/^Đọc giá Testnet/,/^Đổi XLM thử sang USDC cho đủ vốn/,/^Chuẩn bị chữ ký đầu tiên/]);
+    // Half of the 60 USDC on sale, so the next visitor finds some too.
+    await expect(run.getByRole("alert")).toContainText("Vốn lớn nhất ký được lúc này là 30 USDC",{timeout:20_000});
+    expect(sent).toHaveLength(0);
+    for (const width of [320,390,1440]) { await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0); }
+    await run.getByRole("button",{name:"Giảm vốn còn 30 USDC"}).click();
+    // The wallet is open already, so its step is gone and the plan goes on by itself.
+    await expect(run).toContainText("vốn 30 USDC");
+    await expect(steps).toHaveText([/^Đọc giá Testnet/,/^Đổi XLM thử/,/^Chuẩn bị/]);
+    await expect(run.locator(".progress [aria-current=step]")).toContainText("Đổi XLM thử sang USDC");
+    await expect.poll(()=>sent.length).toBe(1);
+    const {operations}=TransactionBuilder.fromXdr(sent[0],Networks.TESTNET) as unknown as {operations:object[]};
+    expect(operations).toMatchObject([{type:"changeTrust"},{type:"pathPaymentStrictReceive",destAmount:"30.0000000",sendMax:"303.0000000"}]);
+    await run.getByRole("button",{name:"Hủy"}).click();
+    await expect(run.getByRole("button",{name:"Ký thật trên Testnet"})).toBeEnabled();
+  });
+
+  test("keeps the way to a signature above the chat on a phone",async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await model(page);
+    await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,()=>{});
+    await page.goto(home);
+    await example(page,"Hedge XLM");
+    const run=block(page,"ex_cover").locator(".run");
+    await run.getByRole("button",{name:"Ký thật trên Testnet"}).click();
+    // What is under the last step must be the step itself, not the chat.
+    await expect.poll(()=>run.locator(".progress li").last().evaluate(li=>{const {left,top,width,height}=li.getBoundingClientRect();return li.contains(document.elementFromPoint(left+width/2,top+height/2));})).toBe(true);
+  });
+
+  test("offers another try when no test wallet can be opened",async({page})=>{
+    await model(page);
+    await page.route(/testnet\.stellar\.org|friendbot\.stellar\.org/,route=>route.abort());
+    await page.goto(home);
+    await example(page,"Hedge XLM");
+    const run=block(page,"ex_cover").locator(".run"), start=run.getByRole("button",{name:"Ký thật trên Testnet"});
+    await start.click();
+    await expect(run.getByRole("alert")).toContainText("Chưa mở được ví thử",{timeout:20_000});
+    await run.getByRole("button",{name:"Thử lại"}).click();
+    await expect(run.locator(".progress")).toBeVisible();
+    await expect(run.getByRole("alert")).toContainText("Chưa mở được ví thử",{timeout:20_000});
+    // A changed plan is another question, so the old answer goes.
+    await block(page,"ex_cover").getByRole("slider",{name:"LTV"}).fill("30");
+    await expect(run.getByRole("alert")).toHaveCount(0);
+    await expect(start).toBeEnabled();
+  });
+
+  test("places the exit in the demo wallet where signing is off",async({page})=>{
+    await model(page,[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1}),done],[put({id:"out",type:"exit",title:"Thoát USDY",wide:true,asset:"USDY",amount:10000,unit:"token",limit:1,show:["schedule","sizes"],because:"Phần còn lại"}),done]);
     await sales(page);await page.goto("http://127.0.0.1:3413/");
     await say(page,"Thoát 10,000 USDY, lỗ tối đa 1%");await live(page);
-    const made=block(page,"out"), plan=made.getByRole("region",{name:"Kế hoạch thoát"});
-    await expect(plan.getByTestId("plan-now")).toContainText("500.00 USDC");
-    await expect(plan).toContainText("Còn 9,000 USDY");
-    await plan.getByRole("button",{name:"Xử lý phần còn lại"}).click();
+    const made=block(page,"out");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 1,000, chờ bán 9,000");
+    await page.locator(".chat-next").getByRole("button",{name:"Phần còn lại thì sao?"}).click();
     // 9,000 at 0.50495, a hair under the cheapest seller, against 200 USDC traded a day.
-    await expect(plan.getByTestId("plan-wait")).toContainText("4,544.55 USDC");
-    await expect(plan.getByTestId("plan-wait")).toContainText("ít nhất 23 ngày");
-    await expect(plan.getByTestId("plan-detour")).toContainText("USDY → XLM → USDC");
-    await expect(plan.getByTestId("plan-detour").locator("[data-bad=true]")).toHaveText("\u221280.00%");
-    await expect(plan.getByTestId("plan-hold")).toContainText("+1.2%");
-    await plan.getByRole("button",{name:"Đặt lệnh chờ"}).click();
+    await expect(made.getByTestId("plan-wait")).toContainText("4,544.55 USDC");
+    await expect(made.getByTestId("plan-wait")).toContainText("ít nhất 23 ngày");
+    await made.getByRole("button",{name:"Đặt lệnh chờ 9,000 USDY"}).click();
     const order=block(page,"wait_usdy");
     await expect(order.getByRole("textbox",{name:"Giá chờ, USDC"})).toHaveValue("0.50495");
     await order.getByRole("button",{name:"Thêm 9,000 USDY vào ví demo"}).click();
@@ -213,12 +466,13 @@ test.describe("The AI canvas",()=>{
     await page.mouse.up();
     await page.getByRole("dialog").getByRole("button",{name:"Đóng"}).click();
     // Those 9,000 are promised, so selling now needs its own 1,000.
-    await plan.getByRole("button",{name:"Đặt lệnh bán 1,000 USDY"}).click();
+    await made.getByRole("button",{name:"Đặt lệnh bán 1,000 USDY"}).click();
+    await expect(block(page,"sell_usdy").getByRole("textbox",{name:"Bạn trả, USDY"})).toHaveValue("1000");
     await expect(block(page,"sell_usdy").getByRole("button",{name:"Thêm 1,000 USDY vào ví demo"})).toBeVisible();
     // A holding that sells in full needs no plan.
     await made.getByRole("textbox",{name:"Đang giữ, USDY"}).fill("800");await page.keyboard.press("Enter");
     await expect(made.getByRole("button",{name:"Đặt lệnh bán 800 USDY"})).toBeVisible();
-    await expect(plan).toHaveCount(0);
+    await expect(made.getByRole("button",{name:/^Đặt lệnh chờ/})).toHaveCount(0);
   });
 
   test("lists the ways out of a loan at the stated debt",async({page})=>{
@@ -237,8 +491,13 @@ test.describe("The AI canvas",()=>{
     await model(page,[words("Đây."),put(basket),done]);
     await page.goto(home);
     await say(page,"Chia 1000 USDC vào BTC, ETH");
-    const made=block(page,"ro"), press=(name:string)=>made.locator(".run").getByRole("button",{name,exact:true}).click(), ran=made.locator(".strat-node[data-run=done]"), rows=made.locator(".run-log li");
-    await press("Chạy thử");
+    const made=block(page,"ro"), press=(name:string)=>made.locator(".run, .run-more").getByRole("button",{name,exact:true}).click(), ran=made.locator(".strat-node[data-run=done]"), rows=made.locator(".run-log li");
+    // One thing to press. The slower ways to run it are among the details.
+    await expect(made.locator(".run").getByRole("button")).toHaveText(["Chạy trong ví demo"]);
+    await expect(made.locator(".run-more")).toHaveCount(0);
+    await made.getByRole("button",{name:"Chi tiết"}).click();
+    await press("Chạy thử, không ký");
+    await expect(made.locator(".run")).toBeInViewport();
     await expect(made.getByText("Kết quả chạy thử, số dư chưa đổi")).toBeVisible();
     await expect(rows).toHaveCount(3);await expect(ran).toHaveCount(0);
     await press("Từng bước");
@@ -248,10 +507,10 @@ test.describe("The AI canvas",()=>{
     // A changed scenario keeps the run. A changed plan starts a new one.
     await made.getByRole("slider",{name:"Toàn thị trường"}).fill("-20");
     await expect(rows).toHaveCount(1);
-    await press("Tiếp tục batch");
+    await press("Tiếp tục");
     await made.getByRole("button",{name:"Tạm dừng"}).click();
     await expect(made.getByText(/^Đã chạy [12]\/3/)).toBeVisible();
-    await press("Tiếp tục batch");
+    await press("Tiếp tục");
     await expect(made.getByText("Hoàn tất 3/3")).toBeVisible();
     await expect(rows).toHaveCount(3);
     await openPortfolio(page);
@@ -380,6 +639,9 @@ test.describe("The AI canvas",()=>{
     await say(page,"Thoát 200,000 AQUA, lỗ tối đa 1%");
     await expect(page.locator(".board > .block")).toHaveCount(2);
     await expect(page.getByRole("button",{name:"Lấy giá thật"})).toBeVisible();
+    // The next sentence changes the layout here too.
+    await next(page,"Nếu cần ra gấp hôm nay?");
+    await expect(page.locator(".chat-next button")).toHaveText(["Phần còn lại thì sao?","Phân vân, nên bán hay giữ?"]);
     expect(calls).toEqual([]);
   });
 

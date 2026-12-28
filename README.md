@@ -2,14 +2,14 @@
 
 **Say what you hold and how much you can lose. Get a plan to sell it on Stellar, built as a working interface.**
 
-Tokens are easy to buy on Stellar and can be hard to leave. On 27 December 2026 we asked Mainnet what selling 10,000 USDC worth of each of the 19 tokens DaNeon lists would bring. **On 10 of them, more than 1% was lost.** Selling 10,000 USDY, a tokenized treasury, returned 2,252 USDC: a loss of 80%. [All 19 results](docs/exit-survey.md), and the script to run it again.
+Tokens are easy to buy on Stellar and can be hard to leave. On 28 December 2026 we asked Mainnet what selling 10,000 USDC worth of each of the 19 tokens DaNeon lists would bring. **On 10 of them, more than 1% was lost.** Selling 10,000 USDY, a tokenized treasury, returned 3,298 USDC: a loss of over 71%. [All 19 results](docs/exit-survey.md), and the script to run it again.
 
 Type *“Exit 10,000 USDY, 1% loss at most”*:
 
-![From one sentence to a signed exit: sell 1,500 USDY now, offer the other 8,500, and the ledger refuses to sell it all at once](docs/screens/exit.gif)
+![The words of a sentence turn into an interface. Then the same sentence is asked for real and becomes a signed exit: sell 250 USDY now, offer the other 9,750, and the ledger refuses to sell it all at once](docs/screens/exit.gif)
 
-1. **See the edge.** Every size is a real quote. 1,500 USDY sells almost without loss, and 2,500 already loses 30%.
-2. **Plan the rest.** Wait with a limit order and see how many days of trading it needs, go through another token, or keep holding.
+1. **See the edge.** Every size is a real quote. 250 USDY loses 0.3%, and 1,000 already loses 10%. The market moves: a day earlier 1,500 still fit.
+2. **Say what you want and the layout follows.** *“I must be out today”* brings every way out right now, *“no rush”* spreads the sale over days, *“not sure”* puts selling and holding side by side. Your sentence stays on top: a word leads to its control, and a slider rewrites the sentence.
 3. **Sign once.** One transaction sells what fits and offers the rest. Your loss limit is written into it, so at a worse price the Stellar ledger refuses both orders. **Try selling it all** shows that refusal on the ledger.
 
 Testnet has no USDY and nobody to buy it. DaNeon issues test copies there and offers to buy them at the prices and depth Mainnet just quoted. The transaction and its receipt are real. The tokens are not. (The animation skips the waiting, about 30 seconds in all.)
@@ -20,7 +20,9 @@ Testnet has no USDY and nobody to buy it. DaNeon issues test copies there and of
 
 **Who it is for:** people who hold tokens on Stellar and need to know what leaving, borrowing or hedging will cost before they do it.
 
-**What is different:** the AI builds the interface, not the numbers. It picks and arranges blocks, and writes small calculators when no block fits. Prices, amounts, risk and transactions come from code that reads Stellar. A strategy meant to gain from a fall is checked against those numbers before it is shown.
+![The same 10,000 USDY laid out twice: every way out today, and a sale spread over days](docs/screens/en-layouts.png)
+
+**What is different:** the AI builds the interface, not the numbers. It picks and arranges blocks and the parts inside them, has to quote the words that made it choose, and writes small calculators when no block fits. Prices, amounts, risk and transactions come from code that reads Stellar. A strategy meant to gain from a fall is checked against those numbers before it is shown.
 
 ![One question becomes a strategy with its risk worked out](docs/screens/en-asked.png)
 
@@ -39,15 +41,15 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 
 ## Try it in three minutes
 
-1. The page starts as one input. Choose **Exit USDY** below it: the sentence is asked for you and the interface is built from live quotes.
-2. Choose the suggestion above the input, **What about the rest?** The same interface grows a plan for what cannot be sold now.
-3. **Sign for real on Testnet**, wait about 20 seconds for the market copy, then **Try selling it all** and **Sign**. Both links open the transaction: one refused, one with two operations and one signature.
-4. **Start over** (the bin icon), choose **XLM hedge**, then **Sign for real on Testnet**. This opens a throwaway wallet with 10,000 test XLM from Friendbot. Its key stays in the tab and is gone on reload.
-5. **Dry run** reads Testnet prices, liquidity and limits, and shows how many signatures are needed. Nothing is signed.
-6. **Run batch**, then **Sign** three times: a swap, a Blend deposit with a loan against it, and a second swap. Every step links to its transaction.
+1. The page opens by showing how it works: a sentence is typed, and its words turn into the parts of an interface. Choose **Exit USDY** in the chat on the right, or **Try this sentence**: it is asked for you and the interface is built from live quotes.
+2. Choose the suggestions above the input: **What if I must be out today?**, then **What about the rest?** Each one lays the same exit out again. Choose a highlighted word to reach its control, or drag a slider and watch the sentence change.
+3. **Sign for real on Testnet**. The market is copied in three steps, shown as they finish, in 15 to 30 seconds. Then **Try selling it all** and **Sign**. Both links open the transaction: one refused, one with two operations and one signature.
+4. Choose the logo to go home, then **XLM hedge**, then **Sign for real on Testnet**. It opens a throwaway wallet with 10,000 test XLM from Friendbot, reads Testnet prices and prepares the first signature. The key stays in the tab and is gone on reload.
+5. **Sign** three times: a swap, a Blend deposit with a loan against it, and a second swap. Every step links to its transaction.
+6. Under **Details**, **Dry run** checks Testnet prices, liquidity and limits without signing, and **Step by step** signs one step at a time.
 7. **Positions** reads the loan back from the network. Repay **All**, then withdraw.
 8. Start over with **BTC / ETH basket**. Drag a price under **Scenario** and watch the health factor. **Details** opens the profit curve and the stress test.
-9. With a DeepSeek key, ask *“I think XLM will fall. I have 1,000 USDC, what can I do?”*, then *“safer”*, or *“Rescue a loan, 20,000 XLM collateral, 1,300 USDC debt”*.
+9. With a DeepSeek key, ask *“I think XLM will fall. I have 1,000 USDC, what can I do?”*, then *“safer”*, or *“Rescue a loan, 20,000 XLM collateral, 1,300 USDC debt”*. **Sign for real on Testnet** works on the first one too. Friendbot gives XLM only, so the throwaway wallet swaps some for USDC first. Testnet sells little USDC, so the app names the most it can sign and one button lowers the capital to it.
 
 ## What is real and what is not
 
@@ -61,16 +63,17 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 | **Not built** | Mainnet signing, redeeming a token with its issuer, and our own contract. The ledger already enforces the loss limit, so DaNeon calls Blend and Stellar’s own exchange and pools |
 | **Not tested** | The real Varial extension. Browser tests answer in its place, and the throwaway wallet signs for real |
 
-Testnet prices differ from Mainnet, and the small XLM/USDC market we keep there moves on trades above a few hundred XLM. Its Blend pool often has little USDC left to lend, so a leveraged long may stop there. The dry run says so before you sign.
+Testnet prices differ from Mainnet, and the small XLM/USDC market we keep there moves on trades above a few hundred XLM. Its Blend pool often has little USDC left to lend, so a leveraged long may stop there. The dry run says so before you sign. A throwaway wallet buys at most half of the USDC on sale near the best price, so the next visitor finds some too.
 
 ## Proof on Testnet
 
 | What | Transactions |
 | --- | --- |
-| Exit 10,000 USDY: sell 1,500 and offer 8,500, one signature | [9e800e0d…](https://stellar.expert/explorer/testnet/tx/9e800e0da4ff28b3fc8e7a5b9b17951fed5119790716ab8a035ab19d84157dde) · [50d2d45e…](https://stellar.expert/explorer/testnet/tx/50d2d45ed48de8d3fe3f51aa0479044bac54d6144c82d6ca109846b54ed75756) |
-| Selling all 10,000 at the same limit, **refused** | [15567c61…](https://stellar.expert/explorer/testnet/tx/15567c61bf503553fa1b896bec71aa9cc56d0d98ea2527c2848d6b3a5eaa345d) · [b1fc283f…](https://stellar.expert/explorer/testnet/tx/b1fc283f4e310d1f50f1511680370953c94b9f3bf065731ebd3896b8d2ba6570) |
+| Exit 10,000 USDY: sell 250 and offer 9,750, one signature (the animation) | [6fcdd827…](https://stellar.expert/explorer/testnet/tx/6fcdd827e022975baee198bb8bec63122efeb435060a26c5285eaf0557b209ae) |
+| The same a day earlier: sell 1,500 and offer 8,500 | [9e800e0d…](https://stellar.expert/explorer/testnet/tx/9e800e0da4ff28b3fc8e7a5b9b17951fed5119790716ab8a035ab19d84157dde) · [50d2d45e…](https://stellar.expert/explorer/testnet/tx/50d2d45ed48de8d3fe3f51aa0479044bac54d6144c82d6ca109846b54ed75756) |
+| Selling all 10,000 at the same limit, **refused** | [88dcea40…](https://stellar.expert/explorer/testnet/tx/88dcea40ba39716dcbf3d8850b7f7cdc3618aa39fdd723206657c8462b375a73) · [15567c61…](https://stellar.expert/explorer/testnet/tx/15567c61bf503553fa1b896bec71aa9cc56d0d98ea2527c2848d6b3a5eaa345d) · [b1fc283f…](https://stellar.expert/explorer/testnet/tx/b1fc283f4e310d1f50f1511680370953c94b9f3bf065731ebd3896b8d2ba6570) |
 | Exit 1 BTC, and 200,000 BLND at 2% | [a0dd29c8…](https://stellar.expert/explorer/testnet/tx/a0dd29c842269d6357ba9bba793152eeb3ae006ebcc07061cb0a9d76d6cd5fc7) · [7c3a69e8…](https://stellar.expert/explorer/testnet/tx/7c3a69e8e5a3cd373f4fdcc36a5dda9b6127ebf4b9ca566ded9455da0627271f) |
-| Hedge an XLM bag, 5 steps, 3 signatures | [cc72b0eb…](https://stellar.expert/explorer/testnet/tx/cc72b0ebd0762123199428c0638b3dde78ff74853f11c8b9a512f278496245dd) · [33b0f9a9…](https://stellar.expert/explorer/testnet/tx/33b0f9a97fd6bb908af110c3442ac75a792ebdf1551469ba18d38dde1a3415e7) · [3fc9ff6c…](https://stellar.expert/explorer/testnet/tx/3fc9ff6cdf09eda600c7ade6fc695f488b54a629e1d32e777a7666f041cac4a4) |
+| Hedge an XLM bag, 5 steps, 3 signatures (the picture) | [0a742cd1…](https://stellar.expert/explorer/testnet/tx/0a742cd1596e2724988a775ca8787b31e6a7a36d7d1e5d2dac6fb15fafc70874) · [786e4867…](https://stellar.expert/explorer/testnet/tx/786e48674f6d776184dab57b7b087d5a3dee5743e4ce80a4f5183b293b0438e9) · [e2ebb32a…](https://stellar.expert/explorer/testnet/tx/e2ebb32aa170922dcff508bf14465dd54bc4392cbae02d8246d8c79595079ced) |
 | Repay that loan in full | [7a6cabff…](https://stellar.expert/explorer/testnet/tx/7a6cabffe86bfe75d61d0a055d4f57843e1d15435a25cbb25d43940574b86d4a) |
 | Looped XLM long on Blend | [51c56929…](https://stellar.expert/explorer/testnet/tx/51c56929ec51a7301ae6cd5d905498ac64a5dd68cb126e599a4ad8c3600ed841) · [2e4bfa85…](https://stellar.expert/explorer/testnet/tx/2e4bfa852c776c5aa3aa2b3b00eab771a3040169aa3fce374430a072e4782275) · [0c3c0b6d…](https://stellar.expert/explorer/testnet/tx/0c3c0b6dd59c19bac5f7f492cb2d66c3556e2c9465c6f539f09cb0245b0b286d) |
 | Delta-neutral LP | [3f273041…](https://stellar.expert/explorer/testnet/tx/3f273041519757da543b3abe927b4902321efae019468705b363e97ed1a603b4) · [7812930b…](https://stellar.expert/explorer/testnet/tx/7812930b5fb38b9e47eae7170117e31687a4c49df43082acd2ca21481acbd3b4) |

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { Live } from "../market/types";
 import { units } from "../payments/amount";
+import { askFor, layout, panels } from "../exit/asked";
 import { MOST, named, unitIn } from "../exit/sell";
 import { build, checkDesk, deskEnv, deskNames, legKinds, MAX_LEGS, run, sampleDesk, tilt, type DeskTerms } from "../sim/desk";
 import { sampleTerms, type Terms } from "../sim/loan";
-import { amount, N } from "../sim/sentence";
+import { amount, N, plain } from "../sim/sentence";
 import { actions, checkPlan, MAX_STEPS } from "../strategy/schema";
 import { listed, tokens } from "../trade/tokens";
 import { frames } from "../trade/types";
@@ -39,7 +40,10 @@ const loan=z.strictObject({...base,type:z.literal("loan"),wallet:walletId.option
   controls:z.array(z.enum(["shock","ltv","xlm","loops","days"])).max(5).refine(unique).default(["shock","ltv"]),
   show:z.array(z.enum(["scene","numbers","shocks","rescue"])).min(1).max(4).refine(unique).default(["scene","numbers"])});
 const exit=z.strictObject({...base,type:z.literal("exit"),asset:z.enum(listed),amount:range(.0000001,MOST),
-  /** Whether the amount counts tokens or their worth in USDC. */unit:z.enum(["token","USDC"]).default("token"),limit:range(.05,50).default(1),/** Shows what to do with the part one sale leaves behind. */rest:z.boolean().default(false)});
+  /** Whether the amount counts tokens or their worth in USDC. */unit:z.enum(["token","USDC"]).default("token"),limit:range(.05,50).default(1),
+  /** The parts on screen, the one that answers first. */show:z.array(z.enum(panels)).min(1).max(3).refine(unique).default(["sizes"]),
+  /** The person's words that decided the layout. */because:z.string().trim().max(48).optional(),
+  /** The sentence behind the block, filled in by the app. Figures in braces follow the screen. */ask:z.string().max(180).optional()});
 const compare=z.strictObject({...base,type:z.literal("compare"),assets:z.array(z.enum(listed)).min(2).max(5).refine(unique),amount:range(1,1e6)});
 const price=z.strictObject({...base,type:z.literal("price"),assets:z.array(z.enum(listed)).min(1).max(4).refine(unique).default(["XLM"]),days:z.union([z.literal(30),z.literal(60),z.literal(90),z.literal(180)]).default(30)});
 const rates=z.strictObject({...base,type:z.literal("rates")});
@@ -113,9 +117,21 @@ export function checkWords(block:Block,words:string,locale:"vi"|"en",before?:Blo
   const asked=named(words), known=before?.type==="exit" ? [before.asset] : before?.type==="compare" ? before.assets : [];
   const chosen=block.type==="exit" ? [block.asset] : block.assets;
   if (asked.length && !chosen.some(a=>asked.includes(a) || known.includes(a))) throw new Error("the person named "+asked.join(", ")+", not "+chosen.join(", "));
-  return block.type==="exit" ? {...block,unit:unitIn(words,block.asset,block.amount)??block.unit} : block;
+  if (block.type!=="exit") return block;
+  const old=before?.type==="exit" ? before : undefined;
+  return blockSchema.parse({...block,unit:unitIn(words,block.asset,block.amount)??block.unit,...layout(block,words,old),ask:askFor(words,block,old?.ask)});
 }
 const VIETNAMESE=/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu;
+// Words that mean something in only one of the two languages, even typed without accents. "the", "can" and "to" are both.
+const ENGLISH=/(?<![\p{L}])(what|how|which|should|make|some|money|sell|buy|exit|borrow|lend|earn|and|all|at|with|if|loss|from|have|my|is|it|of|for|safest|against|between|today|now|much)(?!\p{L})/giu;
+const PLAIN=/(?<![\p{L}])(toi|cua|het|muon|lai|vay|thoat|giu|tien|gap|khong|nao|neu|gui|bao|nhieu|mua|roi|voi|cho|dang|sao)(?!\p{L})/giu;
+const kinds=(words:string,of:RegExp)=>new Set((words.toLowerCase().match(of)??[])).size;
+/** The language of a request. The page's own one decides when the words do not. */
+export function tongue(words:string,locale:"vi"|"en"):"vi"|"en" {
+  if (VIETNAMESE.test(words)) return "vi";
+  const en=kinds(words,ENGLISH), vi=kinds(words,PLAIN);
+  return en>1 && en>vi ? "en" : vi>1 && vi>en ? "vi" : locale;
+}
 const labels=(block:Block)=>[block.title,...(block.type==="tool" ? [...block.inputs,...block.outputs,...(block.plot ? [block.plot] : [])].flatMap(i=>[i.label,i.unit]) : block.type==="strategy" ? block.metrics.flatMap(m=>[m.label,m.unit]) : [])];
 const metricNames=new Set<string>([...liveNames,...deskNames]);
 export const metrics=(block:BlockOf<"strategy">)=>block.metrics.map(m=>parse(m.expr,metricNames));
@@ -135,7 +151,7 @@ function figures(block:Block):number[] {
 }
 /** Whether the model filled in a figure that the person never gave. */
 export function assumes(block:Block,words:string,before?:Block) {
-  const said=[...words.matchAll(new RegExp(N,"giu"))].map(m=>amount(m[1],m[2]?.toLowerCase()));
+  const said=[...plain(words).matchAll(new RegExp(N,"g"))].map(m=>amount(m[1],m[2]));
   const known=[...said,...(before ? figures(before) : [])];
   return figures(block).some(n=>!known.some(k=>Math.abs(k-n)<1e-9));
 }

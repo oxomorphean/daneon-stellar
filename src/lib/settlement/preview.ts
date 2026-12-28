@@ -9,8 +9,10 @@ import { BLEND, blendPrices, readContract, verifyPool } from "./blend";
 import { requireState, SettlementError } from "./errors";
 import { builder, coin, pair, snapshot, spend, type Coin } from "./ledger";
 import { openLine, quote, swap } from "./payments";
+import { heldOnly, supply } from "./fund";
 import { poolFor } from "./pool";
-import { nextGroup, poolChanges } from "./runs";
+import { poolChanges } from "./runs";
+import { nextGroup } from "./strategy";
 import type { Runtime } from "./service";
 import type { RunPreview } from "./strategy";
 
@@ -57,7 +59,15 @@ export async function previewFor(io:Runtime,nodes:Node[],signal:AbortSignal):Pro
     const issuer=await io.issuer(signal), source=await sourceOf(io);
     const [view,m]=await Promise.all([snapshot(source,issuer),markets(issuer,signal)]);
     const {funds}=view, start=coin(nodes[0].coin);
-    if (funds[start]<size(nodes[0].amount)) return fail("funds",start,funds[start]);
+    const missing=size(nodes[0].amount)-funds[start];
+    if (missing>0n) {
+      const {paid,short}=start==="USDC" && io.throwaway?.() ? await supply(view,nodes,m.terms,signal) : {paid:undefined,short:heldOnly(start,funds[start])}, stopped=fail("funds",start,funds[start]);
+      if (!paid) return {...stopped,problem:{...stopped.problem,short}};
+      // Signing starts by buying this much, so the dry run counts it as bought.
+      openLine(builder(view),view);
+      spend(funds,"XLM",paid+view.bid);
+      funds.USDC+=missing;funds.room-=missing;
+    }
     let backing=0,owing=0, pool:Awaited<ReturnType<typeof poolFor>>|undefined;
     while (receipts.length<nodes.length-1) {
       const steps=nextGroup(nodes,receipts.length,false), acts=steps.filter(n=>n.kind!=="keep");

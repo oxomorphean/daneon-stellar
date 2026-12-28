@@ -3,7 +3,7 @@ import { valid, type Loan } from "./loan";
 export type Trouble="unclear"|"side"|"asset"|"range";
 export type Heard={loan:Loan}|{trouble:Trouble};
 
-export const N=String.raw`(\d+(?:[.,]\d+)*)\s*(k|nghin|ngan|trieu|million|m)?\b`;
+export const N=String.raw`(\d+(?:[.,]\d+)*)\s*(k|nghin|ngan|trieu|million|m|ty|ti|billion|bn)?\b`;
 // "rồi" (then) and "rơi" (fall) read the same without accents, so the first goes away early.
 export function plain(text:string) {
   return text.normalize("NFC").toLowerCase().replace(/(?<!\p{L})rồi(?!\p{L})/gu," , ").replaceAll("đ","d")
@@ -15,7 +15,7 @@ export function amount(raw:string,scale?:string) {
   else if (/^[1-9]\d{0,2}(,\d{3})+\.\d+$/.test(raw)) digits=raw.replaceAll(",","");
   else if (/^[1-9]\d{0,2}(\.\d{3})+,\d+$/.test(raw)) digits=raw.replaceAll(".","").replace(",",".");
   else digits=raw.replace(",",".");
-  return Number(digits)*(!scale ? 1 : /^(k|nghin|ngan)$/.test(scale) ? 1000 : 1e6);
+  return Number(digits)*(!scale ? 1 : /^(k|nghin|ngan)$/.test(scale) ? 1000 : /^(ty|ti|billion|bn)$/.test(scale) ? 1e9 : 1e6);
 }
 
 const collateral=/\b(the chap|collateral|against)\b/, loan=/\b(vay|borrow)/;

@@ -1,3 +1,4 @@
+import { askFor, leaning } from "../exit/asked";
 import { hearSale } from "../exit/sell";
 import { startLoan } from "../sim/loan";
 import { asksAboutLoan, hear as hearLoan } from "../sim/sentence";
@@ -9,7 +10,7 @@ import { checkBlock, type Block } from "./blocks";
 /** The three questions the browser can answer without a model. */
 export function composeLocally(text:string,vi:boolean):Block|undefined {
   const sale=hearSale(text);
-  if (sale) return checkBlock({id:"exit",type:"exit",title:(vi ? "Thoát " : "Exit ")+sale.asset,wide:true,...sale});
+  if (sale) return checkBlock({id:"exit",type:"exit",title:(vi ? "Thoát " : "Exit ")+sale.asset,wide:true,...sale,...leaning(text),ask:askFor(text,sale)});
   if (asksAboutLoan(text)) {
     const heard=hearLoan(text,startLoan);
     if ("loan" in heard && heard.loan.debt===undefined && heard.loan.target===undefined) {

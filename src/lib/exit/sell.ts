@@ -50,12 +50,16 @@ export function waiting(left:number,rate:number,{ask}:Pick<Rest,"ask">,daily?:nu
   return {price,got,days:daily===undefined ? undefined : daily>0 ? Math.max(1,Math.ceil(got/daily)) : Infinity};
 }
 
-/** Sizes to ask next, between the largest that passed and the smallest above it that did not. */
-export function between(all:Out[],limit:number):string[] {
-  const low=biggest(all,limit)?.size??0, high=Math.min(...all.filter(o=>o.size>low && !passes(o,limit)).map(o=>o.size));
-  // With nothing fitting yet, the answer may be a small crumb of the holding, so the steps shrink fast.
-  const steps=low ? [1/6,1/3,1/2,2/3,5/6] : [.005,.02,.06,.2,.5];
-  return Number.isFinite(high) ? distinct(steps.map(s=>Number((low+(high-low)*s).toPrecision(3))).filter(n=>n>low && n<high)) : [];
+/** How far apart, as a ratio, the last size that fits and the first that does not may stay. */
+const CLOSE=1.1;
+/** Sizes to ask next, between the largest that passed and the smallest above it that did not. Asked again with their answers,
+    the edge comes out the same however much is held. `crumb` is the size of the small sale the price comes from. */
+export function between(all:Out[],limit:number,crumb:number):string[] {
+  const best=biggest(all,limit)?.size, low=best??crumb, high=Math.min(...all.filter(o=>o.size>(best??0) && !passes(o,limit)).map(o=>o.size));
+  if (!Number.isFinite(high) || !(low>0) || high<=low*CLOSE) return [];
+  // Equal ratios, since the answer may be a small crumb of a large holding. With nothing fitting yet, the crumb is asked too.
+  const steps=best===undefined ? [0,.2,.4,.6,.8] : [1/6,1/3,1/2,2/3,5/6];
+  return distinct(steps.map(s=>Number((low*(high/low)**s).toPrecision(3))).filter(n=>n>(best??0) && n<high));
 }
 
 const leaving=/\b(ban|duong (thoat|ra)|loi (thoat|ra)|thoat|sell(ing)?|exit|get out|way out|round[ -]?trip|unload|liquidate)\b/;
@@ -71,6 +75,22 @@ export function hearSale(words:string):Sale|undefined {
   const sale:Sale={asset,amount:amount(size[1],size[2]),unit:inTokens ? "token" : "USDC",limit:limit ? amount(limit[1],limit[2]) : 1};
   return sale.amount>0 && sale.amount<=MOST && sale.limit>=.05 && sale.limit<=50 ? sale : undefined;
 }
+
+/** A sale no block can hold: nothing at all, or more than one sale may count. */
+export function hearLimit(words:string):"none"|"most"|undefined {
+  const s=plain(words);
+  if (!leaving.test(s)) return;
+  const sizes=[...s.matchAll(new RegExp(N+"\\s*([a-z]{3,8})\\b","g"))].filter(m=>findToken(m[3])).map(m=>amount(m[1],m[2]));
+  return !sizes.length ? undefined : sizes.every(n=>n===0) ? "none" : sizes.some(n=>n>MOST) ? "most" : undefined;
+}
+/** Whether the words bring money of their own, in a token none of these blocks starts from. */
+export function bringsOther(words:string,assets:(string|undefined)[]) {
+  return [...plain(words).matchAll(new RegExp(N+"\\s*([a-z]{3,8})\\b","g"))].some(m=>{const token=findToken(m[3]);return !!token && amount(m[1],m[2])>0 && !assets.includes(token);});
+}
+
+type Asked={asset:string;amount:number;unit:string;limit:number};
+/** The same sale laid out another way has the same figures, so the chat does not repeat them. */
+export const sameSale=(a:Asked,b:Asked)=>a.asset===b.asset && a.amount===b.amount && a.unit===b.unit && a.limit===b.limit;
 
 /** Listed tokens the words name, in order, leaving out USDC, which is what a sale ends in. */
 export function named(words:string):Token[] {

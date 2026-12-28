@@ -1,16 +1,14 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useLanguage, type Translate } from "@/lib/language";
 import { balance, deriveStrategyRunStatus, type DemoInput } from "@/lib/demo/ledger";
 import { localizedError } from "@/lib/localized-error";
 import { formulas, liveNames, toolEnv, type BlockOf } from "@/lib/canvas/blocks";
-import { between, biggest, MOST, outs, parts, passes, split, waiting, type Out, type Pace } from "@/lib/exit/sell";
-import { exitOf, floorOf } from "@/lib/exit/mirror";
+import { outs } from "@/lib/exit/sell";
 import type { HistoryData } from "@/lib/market/types";
 import { formatted, units } from "@/lib/payments/amount";
 import { breakingPoints, CUSHION, maxLtv, outcome, resolve, safeLtv, shockTable, waysOut, type Loan, type Way } from "@/lib/sim/loan";
 import { checkPlan, type Plan } from "@/lib/strategy/schema";
 import { ForecastLine, useForecast } from "../forecast/Forecast";
-import { Eclipse } from "../exit/Eclipse";
 import { factor, percent, price, usd } from "../sim/format";
 import { Sky } from "../sim/Sky";
 import { Checkout } from "../strategy/Checkout";
@@ -31,14 +29,14 @@ import { Ticket } from "../trade/Ticket";
 import { useFeed } from "../trade/useFeed";
 import { useAccount } from "../wallet/Account";
 import type { Token } from "@/lib/trade/tokens";
-import { ExitSign } from "./ExitSign";
-import { Curve, Fold, Knob, show, tick, withUnit, type Point } from "./parts";
-import type { Draft, Market } from "./useCanvas";
+import { Curve, Knob, show, tick, withUnit, type Point } from "./parts";
+import type { Market } from "./useCanvas";
 
-type Props<T extends Parameters<typeof toolEnv>[0]["type"]|"loan"|"exit"|"compare"|"price"|"rates"|"plan"|"market"|"token"|"swap">={block:BlockOf<T>;market:Market;change:(patch:object,key?:string)=>boolean;refresh:()=>void};
-const share=(n:number)=>(Math.abs(n)<1 ? n.toFixed(3).replace(/0$/,"") : n.toFixed(2))+"%";
+export type Props<T extends Parameters<typeof toolEnv>[0]["type"]|"loan"|"exit"|"compare"|"price"|"rates"|"plan"|"market"|"token"|"swap">={block:BlockOf<T>;market:Market;change:(patch:object,key?:string)=>boolean;refresh:()=>void};
+/** Almost everything is not everything: 100% is kept for exactly that. */
+export const share=(n:number)=>(Math.abs(n)<1 ? n.toFixed(3).replace(/0$/,"") : (n<100 ? Math.min(n,99.99) : n).toFixed(2))+"%";
 
-function Missing({market,refresh,error}:{market:Market;refresh:()=>void;error?:string}) {
+export function Missing({market,refresh,error}:{market:Market;refresh:()=>void;error?:string}) {
   const {t,locale}=useLanguage();
   if (market.asked && !error) return <p className="block-wait" role="status">{t("Đang lấy giá…","Getting prices…")}</p>;
   return <p className="block-wait" role={error ? "alert" : undefined}>{error && localizedError(error,locale)} <button type="button" className="link" onClick={refresh}>{error ? t("Thử lại","Try again") : t("Lấy giá thật","Use live prices")}</button></p>;
@@ -69,7 +67,7 @@ export function LoanBlock({block,market,change}:Props<"loan">) {
   return <div className="loan-block" data-scene={scene}>
     {scene && <Sky now={now} start={block.xlm*terms.price} spot={terms.price} liquidation={liquidation} move={shock=>change({shock},"shock")}/>}
     <div>
-      <p className="verdict" role="status" data-bad={now.liquidated || position.over}>{position.over ? t("Vượt hạn mức vay","Over Blend’s limit") : now.liquidated ? t("Bị thanh lý","Liquidated") : t("An toàn","Safe")}</p>
+      <p className="verdict" role="status" data-bad={now.liquidated || exposed}>{position.over ? t("Vượt hạn mức vay","Over Blend’s limit") : now.liquidated ? t("Bị thanh lý","Liquidated") : exposed ? t("Sát mức thanh lý","Close to liquidation") : t("An toàn","Safe")}</p>
       {block.show.includes("numbers") && <dl className="stats">
         {!rescue && <div><dt>{t("PnL","P&L")}</dt><dd data-testid="pnl" data-bad={now.pnl<0}>{usd(now.pnl,true)} <small>USDC</small></dd></div>}
         <div><dt>{t("Giá thanh lý","Liquidation price")}</dt><dd>{liquidation ? price(liquidation.price) : "—"} {liquidation && <small>{percent(liquidation.shock)}</small>}</dd></div>
@@ -84,69 +82,6 @@ export function LoanBlock({block,market,change}:Props<"loan">) {
       <tbody>{shockTable(position,terms).map(row=><tr key={row.shock} data-now={Math.abs(row.shock-now.shock)<.05}>
         <th scope="row"><button type="button" onClick={()=>change({shock:row.shock})}>{percent(row.shock)}</button></th><td>{usd(row.pnl,true)}</td>
         <td data-bad={row.liquidated}>{row.health===null ? "∞" : factor(row.health)}{row.liquidated && " "+t("thanh lý","liquidated")}</td></tr>)}</tbody></table>}
-  </div>;
-}
-
-/** What to sell now and what can be done with the rest. Every way out is priced for the same tokens. */
-function ExitPlan({asset,rate,limit,first,left,past,pace,market,add,rest:opened,openRest,sign}:{/** The signing row for this plan, once the price to wait at is known. */sign:(wait:{amount:string;price:number})=>ReactNode;/** The remainder is worked out once the person asks for it. */rest:boolean;openRest:()=>void;asset:Token;rate:number;limit:number;first?:Out;left:string;past:string;/** Absent while the slow history read is on its way. */pace:{data?:Pace;loading:boolean};market:Market;add:(block:Draft)=>void}) {
-  // With a real signature on offer, one button does both orders. The demo wallet steps in only without it.
-  const {t}=useLanguage(), real=!!useAccount().tryOut, {data,error,retry}=useFeed<"rest">(market.asked && opened ? {kind:"rest",asset:asset as Exclude<Token,"USDC">,amount:left,past} : null,60_000,300);
-  const rest=Number(left), sell={type:"swap" as const,wide:true,side:"sell" as const,asset,pay:"USDC" as const}, low=asset.toLowerCase(), holding=formatted(units(left))+" "+asset;
-  const wait=data && waiting(rest,rate,data,pace.data?.daily), away=data?.detour, got=Number(away?.received), cost=away ? Math.max(0,(1-got/(rest*rate))*100) : undefined;
-  const days=wait?.days===undefined ? pace.loading ? "…" : t("chưa rõ bao lâu","time unknown") : wait.days===Infinity ? t("30 ngày qua không ai mua bán","no trades in 30 days") : wait.days>365 ? t("hơn một năm","over a year") : t("ít nhất ","at least ")+wait.days+(t(" ngày",wait.days===1 ? " day" : " days"));
-  return <><section className="ways exit-plan" aria-label={t("Kế hoạch thoát","Exit plan")}>
-    {first && <><h3>{t("Bán ngay","Sell now")}</h3><ul><li data-testid="plan-now"><Eclipse cost={first.cost} limit={limit}/><p><b>{show(first.sold)+" "+asset}</b><span>{first.path!.join(" → ")}</span></p><p><b>{usd(first.got!)} USDC</b><span>{"\u2212"+share(first.cost!)}</span></p>
-      {!(opened && real) && <button type="button" className="act" onClick={()=>add({...sell,id:"sell_"+low,title:t("Bán ","Sell ")+asset,amount:first.sold})}>{t("Đặt lệnh bán ","Order: sell ")+show(first.sold)+" "+asset}</button>}</li></ul></>}
-    <h3>{t("Còn ","Left: ")+holding}</h3>
-    {!opened ? <button type="button" className="act" data-quiet="true" onClick={openRest}>{t("Xử lý phần còn lại","Plan the rest")}</button> : !data || !wait ? <Waiting error={error} retry={retry} rows={3}/> : <><ul>
-      <li data-testid="plan-wait"><Eclipse cost={0} limit={limit}/><p><b>{t("Chờ bán dần","Sell bit by bit")}</b><span>{t("giá ","at ")+px(wait.price)+", "+days}</span></p><p><b>{usd(wait.got)} USDC</b><span>{t("khi bán hết","once all is sold")}</span></p>
-        {!real && <button type="button" className="act" data-quiet="true" onClick={()=>add({...sell,id:"wait_"+low,title:t("Chờ bán ","Waiting to sell ")+asset,amount:rest,price:wait.price})}>{t("Đặt lệnh chờ","Place a limit order")}</button>}</li>
-      <li data-testid="plan-detour"><Eclipse cost={cost??Infinity} limit={limit}/><p><b>{away ? t("Đi vòng qua ","Go through ")+(away.path.length>2 ? away.path[1] : "USDC") : t("Đi vòng qua token khác","Go through another token")}</b><span>{away ? away.path.join(" → ") : t("không có đường nào khác","no other route")}</span></p><p><b>{away ? usd(got)+" USDC" : "—"}</b>{cost!==undefined && <span data-bad={cost>limit}>{"\u2212"+share(cost)}</span>}</p></li>
-      <li data-testid="plan-hold"><Eclipse cost={0} limit={limit}/><p><b>{t("Giữ tiếp","Keep holding")}</b><span>{t("giá 90 ngày qua","price over 90 days")}</span></p><p><b>{pace.loading ? "…" : typeof pace.data?.trend==="number" ? percent(pace.data.trend) : "—"}</b><span>{t("đáng giá ","worth ")+usd(rest*rate)+" USDC"}</span></p></li></ul>
-      <p className="wallet-note">{!!pace.data?.daily && t("Số ngày: chia cho "+usd(pace.data.daily)+" USDC giao dịch mỗi ngày, trung bình 30 ngày. ","Days: divided by "+usd(pace.data.daily)+" USDC traded a day, 30-day average. ")}{!real && asset!=="XLM" && t("Testnet không có "+asset+", nên lệnh chạy trong ví demo theo giá Mainnet.","Testnet has no "+asset+", so orders run in the demo wallet at Mainnet prices.")}</p></>}
-  </section>
-    {opened && wait && sign({amount:left,price:wait.price})}</>;
-}
-
-const brief=(n:number)=>n>=100_000 ? tick(n) : show(n);
-/** Selling a holding, in parts and in full. The shadow is what the market keeps. */
-export function ExitBlock({block,market,change,refresh,add}:Props<"exit">&{add:(block:Draft)=>void}) {
-  const {t}=useLanguage(), {asset,amount,unit,limit}=block, coin=unit==="token" ? asset : "USDC", key=[asset,unit,amount].join();
-  const [picked,pick]=useState<{key:string;size:number}>();
-  const whole=useFeed<"exit">(market.asked ? {kind:"exit",asset,unit,sizes:parts(amount)} : null,60_000,300), first=useMemo(()=>whole.data ? outs(whole.data) : [],[whole.data]);
-  const pace=useFeed<"pace">(market.asked ? {kind:"pace",asset} : null,30_000);
-  // Where the sale stops fitting is asked again in smaller steps, so the largest size is a real quote.
-  const gap=between(first,limit), closer=useFeed<"exit">(gap.length ? {kind:"exit",asset,unit,sizes:gap} : null,60_000,300);
-  const all=useMemo(()=>[...first,...(closer.data ? outs(closer.data) : [])].sort((a,b)=>a.size-b.size),[first,closer.data]);
-  if (!whole.data) return <Missing market={market} refresh={market.asked ? whole.retry : refresh} error={whole.error}/>;
-  const best=biggest(all,limit), full=first.at(-1), now=all.find(o=>picked?.key===key && o.size===picked.size)??full;
-  if (!now) return <p className="verdict" role="status" data-bad="true">{t("Không có người mua ","No buyers for ")+asset}</p>;
-  const inside=passes(now,limit), suns=[...first.filter(o=>o!==best).slice(best ? -5 : -6),...(best ? [best] : [])].sort((a,b)=>a.size-b.size), curve=all.flatMap((o):Point[]=>o.got===undefined ? [] : [[o.size,o.got]]);
-  // A smaller sun that fits becomes the first sale. Until the edge is found there is no plan, so no figure jumps.
-  const lead=inside ? now : best, plan=full && !passes(full,limit) && (!gap.length || closer.data || closer.error) ? split(full,lead) : undefined;
-  const take=(size:number)=>pick({key,size}), amountOf=(n:number)=>show(n)+" "+coin;
-  // One wallet and one market copy per question. Newer quotes for the same one leave it alone.
-  const signing=(first?:Out,wait?:{amount:string;price:number})=><ExitSign key={[asset,unit,amount,limit,first?.size].join()} plan={exitOf({asset,full:full!,all,first,rate:whole.data!.rate!,limit,wait})} floor={wait && floorOf(full!.sold,whole.data!.rate!,limit)}/>;
-  return <div className="exit-block">
-    <div className="corona" data-total={!inside}>
-      <div className="corona-sun"><Eclipse cost={now.cost??Infinity} limit={limit}/><p><b data-testid="exit-cost">{now.cost===undefined ? t("Không bán được","No buyers") : "\u2212"+share(now.cost)}</b>
-        <span data-testid="exit-got">{t("Bán ","Sell ")+amountOf(now.size)}{now.got!==undefined && t(", nhận ",", get ")+show(now.got)+" USDC"}</span></p></div>
-      <ol>{suns.map(o=><li key={o.size}><button type="button" aria-pressed={o===now} aria-label={amountOf(o.size)+", "+(o.cost===undefined ? t("không có người mua","no buyers") : share(o.cost))} onClick={()=>take(o.size)}>
-        <Eclipse cost={o.cost??Infinity} limit={limit}/><b>{brief(o.size)}</b><span>{o.cost===undefined ? "—" : share(o.cost)}</span></button></li>)}</ol>
-    </div>
-    {plan && <ExitPlan key={asset} asset={asset} rate={whole.data.rate!} limit={limit} first={lead} {...plan} pace={pace} market={market} add={add} rest={block.rest} openRest={()=>change({rest:true},"rest")} sign={wait=>signing(lead,wait)}/>}
-    <div className="knobs"><Knob label={t("Đang giữ","Holding")} value={amount} min={Math.min(amount,1e-7)} max={Math.min(MOST,amount*2)} step={amount/50} unit={coin} change={n=>n>0 && change({amount:Number(n.toPrecision(6))},"amount")}/>
-      <Knob label={t("Ngưỡng lỗ","Loss limit")} value={limit} min={.1} max={20} step={.1} unit="%" change={n=>change({limit:Number(n.toFixed(2))},"limit")}/></div>
-    {!plan && inside && <><button type="button" className="act" data-quiet="true" onClick={()=>add({id:"sell_"+asset.toLowerCase(),type:"swap",title:t("Bán ","Sell ")+asset,wide:true,side:"sell",asset,pay:"USDC",amount:now.sold})}>{t("Đặt lệnh bán ","Order: sell ")+show(now.sold)+" "+asset}</button>{now===full && signing(full)}</>}
-    <Fold>
-      <div className="exit-more">
-        <dl className="stats"><div><dt>{t("Mất","Lost")}</dt><dd data-testid="exit-lost" data-bad={!inside}>{now.lost===undefined ? "—" : show(Number(now.lost.toFixed(2)))} <small>USDC</small></dd></div>
-          <div><dt>{t("Bán được trong ngưỡng","Fits the limit")}</dt><dd data-testid="exit-best">{best ? show(best.size) : closer.loading || gap.length && !closer.data ? "…" : all[0].cost===undefined ? "0" : "< "+show(all[0].size)} <small>{coin}</small></dd></div>
-          <div><dt>{t("Đường bán","Route")}</dt><dd className="exit-path">{now.path?.join(" → ")??"—"}</dd></div></dl>
-        {curve.length>1 && <div className="tool-plot"><p>{t("USDC nhận được theo lượng bán","USDC received by size sold")}</p><Curve points={[[0,0],...curve]} label={t("USDC nhận được theo lượng bán","USDC received by size sold")} x={amountOf} y={n=>show(n)+" USDC"} axis={tick} at={now.size} zero/></div>}
-      </div>
-      <p className="wallet-note">{t("So với giá khi bán lượng nhỏ. Chỉ gồm sàn và pool gốc của Stellar.","Against the price of a small sale. Stellar’s own exchange and pools only.")}</p>
-    </Fold>
   </div>;
 }
 

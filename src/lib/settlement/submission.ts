@@ -13,6 +13,11 @@ export const JOURNAL=PENDING_KEY;
 export type RecordTx={hash:string;unsigned:string;run?:SavedRun;offset?:number};
 export type Confirmed=TransactionReceipt & {steps?:Receipt[]};
 export type Stage=(stage:SubmitStage,hash?:string)=>void;
+/** A record that lives and dies with this page, for keys that do the same. */
+export function memory():Journal {
+  const rows=new Map<string,string>();
+  return {getItem:key=>rows.get(key)??null,setItem:(key,value)=>{rows.set(key,value);},removeItem:key=>{rows.delete(key);}};
+}
 export function review(tx:Transaction):RecordTx {
   requireState(tx.networkPassphrase===Networks.TESTNET && !tx.signatures.length,"changed");
   return {hash:hex(tx.hash()),unsigned:tx.toXdr()};

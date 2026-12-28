@@ -2,8 +2,11 @@ import { Keypair, Operation } from "@stellar/stellar-sdk/base";
 import { describe, expect, it } from "vitest";
 import { exitOf, floorOf, ladder, ratio, type Level } from "@/lib/exit/mirror";
 import { biggest, outs, type SaleQuotes } from "@/lib/exit/sell";
+import { lossOf, survey } from "@/lib/exit/survey";
 import { units } from "@/lib/payments/amount";
+import { cut, scenes } from "@/components/canvas/scenes";
 import { copies, exitOps, marketOps, openingOps } from "@/lib/settlement/replay";
+import { listed } from "@/lib/trade/tokens";
 
 // USDY on Mainnet, 27 December 2026.
 const rate=1.149568494521191, all=outs({at:1,asset:"USDY",rate,rows:([["1000","1149.4483013"],["1500","1724.0572319"],["2500","2016.4"],["5000","2231.1"],["10000","2253.0354315"]]).map(([size,received])=>({size,sold:size,received,via:[]}))} as SaleQuotes);
@@ -56,5 +59,20 @@ describe("The exit someone signs",()=>{
     expect(read(exitOps(holder,assets,{sell:plan.sell})).map(op=>op.type)).toEqual(["pathPaymentStrictSend"]);
     expect(read(exitOps(holder,assets,{wait:plan.wait})).map(op=>op.type)).toEqual(["manageSellOffer"]);
     expect(()=>exitOps(holder,assets,{})).toThrow();
+  });
+});
+
+describe("The opening animation",()=>{
+  it("holds every listed token once, and never loses less on a larger sale",()=>{
+    expect(survey.rows.map(r=>r.token).sort()).toEqual([...listed].sort());
+    for (const {token} of survey.rows) for (const [i,size] of survey.sizes.entries()) if (i) expect(lossOf(token,size)+.01).toBeGreaterThanOrEqual(lossOf(token,survey.sizes[i-1]));
+  });
+  it("finds every cue in its sentence and builds every step of the strategy, in both languages",()=>{
+    for (const say of [(vi:string)=>vi,(_:string,en:string)=>en]) for (const {ask,cues,blocks:[block]} of scenes(say)) {
+      const parts=cut(ask,cues);
+      expect(parts.map(p=>p.text).join("")).toBe(ask);
+      expect(parts.flatMap(p=>p.cue??[])).toEqual(cues.map((_,i)=>i));
+      if (block.type==="strategy") expect(cues.flatMap(c=>c.makes).sort()).toEqual(["wallet",...block.legs.map(l=>l.id)].sort());
+    }
   });
 });

@@ -92,7 +92,7 @@ test("hedges an XLM bag on Testnet, one signature per group",async({page})=>{
   const address=await connected(page), run=page.locator(".run");
   await page.getByRole("button",{name:"Hedge XLM",exact:true}).click();
   await expect(run).toContainText("Testnet",{timeout:30_000});
-  await run.getByRole("button",{name:"Chạy batch"}).click();
+  await run.getByRole("button",{name:"Ký thật trên Testnet"}).click();
   const button=run.getByRole("button",{name:"Ký trong ví"}), over=run.getByText("Hoàn tất 5/5");
   let signatures=0;
   while (true) {
@@ -115,7 +115,8 @@ test("survives a declined signature and a lost result without signing twice",asy
   await page.setViewportSize({width:390,height:844});
   const address=await connected(page), run=page.locator(".run"), sign=run.getByRole("button",{name:"Ký trong ví"});
   await page.getByRole("button",{name:"Hedge XLM",exact:true}).click();
-  await run.getByRole("button",{name:"Từng bước"}).click();
+  await page.getByRole("button",{name:"Chi tiết"}).click();
+  await page.getByRole("button",{name:"Từng bước"}).click();
   await expect(sign).toBeVisible({timeout:60_000});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
   await run.scrollIntoViewIfNeeded();
@@ -134,7 +135,8 @@ test("survives a declined signature and a lost result without signing twice",asy
   await sign.click();
   await expect(run).toContainText("Đừng ký lại",{timeout:60_000});
   await expect(sign).toBeHidden();
-  await expect(run.getByRole("button",{name:"Từng bước"})).toBeHidden();
+  await expect(run.getByRole("button",{name:"Ký thật trên Testnet"})).toBeHidden();
+  await expect(page.getByRole("button",{name:"Từng bước"})).toBeDisabled();
   await page.screenshot({path:".artifacts/settle-phone-lost.png"});
   dark=false;
   await expect(async()=>{

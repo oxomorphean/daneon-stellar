@@ -28,6 +28,8 @@ export function useChain(desk:Pick<Desk,"asset"|"legs">) {
 export function useDesk({now,real,asked}:Pick<Market,"now"|"real"|"asked">,desk:Pick<Desk,"asset"|"legs">):{terms:DeskTerms;priced:boolean;loading:boolean;/** Set when these are Testnet figures. */testnet?:"live"|"loading"|"failed"} {
   const chain=useTestnetTerms(!!useChain(desk).real), extra=usesOf(desk).filter(c=>c!=="XLM" && c!=="USDC"), {data,loading}=useFeed<"board">(asked && extra.length ? {kind:"board"} : null,60_000);
   const terms=useMemo(()=>data ? {...now.desk,prices:Object.fromEntries(data.rows.flatMap(r=>r.price===null ? [] : [[r.code,r.price]])) as Partial<Record<Token,number>>} : now.desk,[now,data]);
-  if (chain) return {terms:chain.terms??terms,loading:!chain.terms && !chain.failed,priced:!!chain.terms,testnet:chain.terms ? "live" : chain.failed ? "failed" : "loading"};
+  // Testnet prices decide the amounts to sign. Its lending rates are nobody's market, so what a strategy earns keeps the real ones.
+  const signed=chain?.terms, there=useMemo(()=>signed && {...signed,supply:terms.supply,borrow:terms.borrow},[signed,terms]);
+  if (chain) return {terms:there??terms,loading:!chain.terms && !chain.failed,priced:!!chain.terms,testnet:chain.terms ? "live" : chain.failed ? "failed" : "loading"};
   return {terms,loading,priced:real && extra.every(c=>terms.prices?.[c]!==undefined)};
 }

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_KEY } from "../src/lib/demo/storage";
 import { draw, goLive, hold, home, rehearsal, swap } from "./board";
+import { fakeTestnet } from "./testnet";
 
 const address="GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 test.skip(process.env.LIVE_AI==="1" || process.env.LIVE_MARKETS==="1","Uses mocked answers");
@@ -62,6 +63,25 @@ test.describe("The wallet button",()=>{
     await page.reload();
     await expect(wallet(page).locator("summary")).toHaveText("Kết nối ví");
   });
+});
+
+test("tells someone’s own wallet the most it covers, and never swaps in it",async({page})=>{
+  await fakeExtension(page,"testnet");
+  const sent=await fakeTestnet(page,12.5), leg=(id:string,kind:string)=>({id,kind,from:[{id:"wallet",share:100}]});
+  await draw(page,home,{id:"lend",type:"strategy",title:"Gửi USDC",wide:true,amount:1000,asset:"USDC",shock:0,days:30,show:["numbers","graph"],legs:[leg("lend","supply")]});
+  await connect(page,"Kết nối Varial");
+  await expect(wallet(page).locator("summary")).toHaveText("GA5Z…KZVN");
+  await page.keyboard.press("Escape");
+  const run=page.locator(".run");
+  await run.getByRole("button",{name:"Ký thật trên Testnet"}).click();
+  await expect(run.getByRole("alert")).toContainText("Ví này chỉ đủ cho vốn 12 USDC",{timeout:20_000});
+  await expect(run).not.toContainText("Đổi XLM thử");
+  await run.getByRole("button",{name:"Giảm vốn còn 12 USDC"}).click();
+  await expect(run).toContainText("vốn 12 USDC");
+  // Blend is out of reach here, so it stops at the first signature with nothing sent.
+  await expect(run.getByRole("alert")).toBeVisible({timeout:20_000});
+  await expect(run.getByRole("alert")).not.toContainText("Giảm vốn");
+  expect(sent).toHaveLength(0);
 });
 
 test.describe("Signing, rehearsed",()=>{

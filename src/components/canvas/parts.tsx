@@ -1,5 +1,6 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useLanguage } from "@/lib/language";
+import { ControlIcon } from "../strategy/ControlIcon";
 
 const grouped=new Intl.NumberFormat("en-US",{maximumFractionDigits:0}), cents=new Intl.NumberFormat("en-US",{maximumFractionDigits:2}), fine=new Intl.NumberFormat("en-US",{maximumSignificantDigits:4});
 /** Enough digits to read, never a rounded zero. */
@@ -12,20 +13,24 @@ const brief=new Intl.NumberFormat("en-US",{notation:"compact",maximumSignificant
 export const tick=(n:number)=>Math.abs(n)>=1000 ? brief.format(n).replace("-","\u2212") : show(Number(n.toPrecision(3)));
 export const withUnit=(n:number,unit:string)=>show(n)+(unit.startsWith("%") ? unit : unit ? " "+unit : "");
 
-/** One value, dragged or typed. */
-export function Knob({label,value,min,max,step,unit,live,change}:{label:string;value:number;min:number;max:number;step:number;unit:string;live?:string;change:(value:number)=>unknown}) {
-  const [typed,setTyped]=useState<string>();
-  const low=Math.min(min,value), high=Math.max(max,value);
+/** One value, dragged or typed. Typing reaches as far as `most`, past the end of the slider. */
+export function Knob({label,value,min,max,most=max,step:pace,unit,live,change}:{label:string;value:number;min:number;max:number;most?:number;step:number;unit:string;live?:string;change:(value:number)=>unknown}) {
+  const {t}=useLanguage(), [typed,setTyped]=useState<string>(), [note,setNote]=useState<string>(), [held,hold]=useState<{value:number;low:number;high:number;step:number}>();
+  // A slider whose ends follow its value would jump back under the finger, so the ends stay put while it is dragged.
+  const {low,high,step}=held && Math.abs(value-held.value)<=Math.abs(value)*1e-4 ? held : {low:Math.min(min,value),high:Math.max(max,value),step:pace};
   function commit() {
-    const n=Number(typed?.replaceAll(",",""));
-    if (typed?.trim() && Number.isFinite(n) && n>=min && n<=max) change(n);
+    const words=typed?.replaceAll(",","").trim(), n=Number(words);
     setTyped(undefined);
+    if (!words) return;
+    if (Number.isFinite(n) && n>=min && n<=most) { if (n!==value) change(n); }
+    else setNote(min>0 && n<=0 ? t("Phải lớn hơn 0","Must be above 0") : t("Nhập từ ","Enter ")+show(min)+t(" đến "," to ")+show(most));
   }
   return <div className="knob" style={{"--at":(value-low)/(high-low || 1)} as CSSProperties}>
     <span>{label}{live && <em>{live}</em>}</span>
     <span className="knob-value"><input inputMode="decimal" aria-label={label+(unit ? ", "+unit : "")} value={typed??show(value).replace("\u2212","-")} size={Math.max(2,(typed??show(value)).length)}
-      onFocus={event=>event.target.select()} onChange={event=>setTyped(event.target.value)} onBlur={commit} onKeyDown={event=>{if (event.key==="Enter") event.currentTarget.blur();if (event.key==="Escape") setTyped(undefined);}}/>{unit}</span>
-    <input type="range" aria-label={label} aria-valuetext={withUnit(value,unit)} min={low} max={high} step={step} value={value} onChange={event=>change(Number(event.target.value))}/>
+      onFocus={event=>{setNote(undefined);event.target.select();}} onChange={event=>setTyped(event.target.value)} onBlur={commit} onKeyDown={event=>{if (event.key==="Enter") event.currentTarget.blur();if (event.key==="Escape") setTyped(undefined);}}/>{unit}</span>
+    <input type="range" aria-label={label} aria-valuetext={withUnit(value,unit)} min={low} max={high} step={step} value={value} onChange={event=>{const n=Number(event.target.value);setNote(undefined);hold({value:n,low,high,step});change(n);}}/>
+    {note && <small className="knob-note" role="alert">{note}</small>}
   </div>;
 }
 
@@ -61,6 +66,15 @@ export function Curve({points,label,x,y,axis=y,at,pick,zero}:{points:Point[];lab
     </div>
     <figcaption><span>{x(left)}</span><span>{x(right)}</span></figcaption>
   </figure>;
+}
+
+/** What a long wait is doing right now. `done` holds the finished steps, each with a link when it reached the ledger. */
+export function Progress({steps,done}:{steps:string[];done:ReactNode[]}) {
+  const {t}=useLanguage(), [seconds,setSeconds]=useState(0), at=done.length;
+  useEffect(()=>{ const timer=setInterval(()=>setSeconds(n=>n+1),1000);return ()=>clearInterval(timer); },[]);
+  return <><ol className="progress" aria-label={t("Tiến trình","Progress")}>{steps.map((label,i)=><li key={label} data-state={i<at ? "done" : i===at ? "active" : "waiting"} aria-current={i===at ? "step" : undefined}>
+      <i aria-hidden="true">{i<at && <ControlIcon name="check" size={13}/>}</i><span>{label}</span>{i<at ? done[i] : i===at && <small aria-hidden="true">{seconds}{t(" giây","s")}</small>}</li>)}</ol>
+    <p className="visually-hidden" role="status">{steps[at]}</p></>;
 }
 
 /** Everything past the answer itself. It opens on request, so a block starts with one thing to look at. */

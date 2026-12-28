@@ -6,6 +6,13 @@ type Seen={at:number;data:unknown};
 // Shared by every block and page, so moving between them shows the last answer at once.
 const seen=new Map<string,Seen>();
 const waiting=new Map<string,Promise<unknown>>();
+// Everyone showing the same question hears its new answer together, so two places never show two figures.
+const heard=new Map<string,Set<(data:unknown)=>void>>();
+function hear(key:string,tell:(data:unknown)=>void) {
+  const all=heard.get(key)??new Set();
+  heard.set(key,all.add(tell));
+  return ()=>{ all.delete(tell);if (!all.size) heard.delete(key); };
+}
 function read(key:string,kind:Kind) {
   const running=waiting.get(key);
   if (running) return running;
@@ -16,6 +23,7 @@ function read(key:string,kind:Kind) {
     const data=checkAnswer(kind,body);
     if (seen.size>150) seen.delete(seen.keys().next().value!);
     seen.set(key,{at:Date.now(),data});
+    heard.get(key)?.forEach(tell=>tell(data));
     return data;
   })().finally(()=>waiting.delete(key));
   waiting.set(key,work);
@@ -29,6 +37,7 @@ export function useFeed<K extends Kind>(request:Extract<TradeRequest,{kind:K}>|n
   useEffect(()=>{
     if (!key) return;
     let on=true, timer:ReturnType<typeof setTimeout>;
+    const leave=hear(key,data=>setResult({key,data}));
     const kind=(JSON.parse(key) as TradeRequest).kind;
     async function load() {
       const old=seen.get(key);
@@ -40,7 +49,7 @@ export function useFeed<K extends Kind>(request:Extract<TradeRequest,{kind:K}>|n
       if (on && every) timer=setTimeout(load,every);
     }
     timer=setTimeout(load,wait);
-    return ()=>{on=false;clearTimeout(timer);};
+    return ()=>{on=false;leave();clearTimeout(timer);};
   },[key,every,wait,version]);
   const now=key && result?.key===key ? result : undefined;
   return {data:now?.data as Answer<K>|undefined,error:now?.error,loading:!!key && !now,retry:()=>setVersion(v=>v+1)};

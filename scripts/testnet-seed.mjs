@@ -13,6 +13,7 @@ const { BLEND, blendPrices, readContract, simulated, submitCall }=await import("
 const { poolFor }=await import("../src/lib/settlement/pool.ts");
 const { capacity, markets }=await import("../src/lib/settlement/preview.ts");
 const { decodePositions, health }=await import("../src/lib/settlement/exits.ts");
+const { borrowing }=await import("./loan.ts");
 
 // --blend makes a market in the USDC that Blend lends, so deposits, loans and swaps can share one token.
 const blend=process.argv.includes("--blend"), BLEND_USDC="GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56";
@@ -89,7 +90,7 @@ async function blendMarket(keys) {
   console.log("DANEON_TESTNET_USDC_ISSUER="+BLEND_USDC);
 }
 /**
- * Trades drain this small market. Tops up USDC from what Blend can still lend, or pays the loan down when there is plenty,
+ * Trades drain this small market. Tops up USDC from what Blend can still lend, against more XLM if needed, or pays the loan down when there is plenty,
  * then puts the pool and both sides of the book back at the price. Offers hold one price until used up, so most of it goes there.
  */
 async function refill(maker,view,mid) {
@@ -103,13 +104,15 @@ async function refill(maker,view,mid) {
   const market=await markets(BLEND_USDC,signal), {USDC:lent}=market, left=capacity(lent.supplied,lent.debt,lent.config.max_util);
   console.log("maker holds",decimal(total),"USDC, Blend can lend",decimal(left));
   // Up to 400 USDC in all. Leaves a fifth for strategies that borrow USDC, and keeps the maker's own loan at a health of 1.5.
-  const loans=decodePositions(await readContract(now,BLEND.pool,"get_positions",Address.fromString(trader).toScVal()),market), safety=health(loans,market);
-  const owed=Number(loans.find(r=>r.kind==="debt" && r.coin==="USDC")?.amount??0), room=safety===null ? units("300") : units(Math.max(0,owed*(safety/1.5-1)).toFixed(7),true);
-  console.log("maker owes",owed,"USDC, health",safety?.toFixed(2)??"none","and may borrow",decimal(room));
-  const loan=total<units("250") ? [units("400")-total,left*4n/5n,room].reduce((a,b)=>a<b ? a : b) : 0n, extra=now.funds.USDC-units("400");
+  // Without room for that it pledges more XLM first, and keeps 1,000 for the pool and fees.
+  const loans=decodePositions(await readContract(now,BLEND.pool,"get_positions",Address.fromString(trader).toScVal()),market), number=n=>Number(decimal(n>0n ? n : 0n));
+  const want=[units("400")-total,left*4n/5n].reduce((a,b)=>a<b ? a : b), made=borrowing(loans,market,want>units("5") ? number(want) : 0,number(now.funds.XLM-units("1000")));
+  const loan=units(made.loan.toFixed(7),true), pledge=units((Math.ceil(made.pledge*100)/100).toFixed(2),true), extra=now.funds.USDC-units("400");
+  console.log("maker owes",loans.find(r=>r.kind==="debt" && r.coin==="USDC")?.amount??"0","USDC, health",health(loans,market)?.toFixed(2)??"none","and has",decimal(now.funds.XLM),"XLM free");
   if (loan>units("5") || extra>units("5")) await step("refill-"+n+"-loan",maker,async()=>{
     const fresh=await snapshot(trader,BLEND_USDC,[],true);
-    return simulated(fresh,submitCall(fresh,[loan>units("5") ? {kind:"borrow",asset:"USDC",input:loan} : {kind:"repay",asset:"USDC",input:extra}]));
+    console.log(loan>units("5") ? "pledges "+decimal(pledge)+" XLM and borrows "+decimal(loan)+" USDC" : "repays "+decimal(extra)+" USDC");
+    return simulated(fresh,submitCall(fresh,loan>units("5") ? [...(pledge>0n ? [{kind:"lend",asset:"XLM",input:pledge,collateral:true}] : []),{kind:"borrow",asset:"USDC",input:loan}] : [{kind:"repay",asset:"USDC",input:extra}]));
   });
   await step("refill-"+n+"-pool",maker,async()=>{
     const draft=builder(await view()), {records}=(await readJson(horizon+"/liquidity_pools?reserves=native,USDC:"+BLEND_USDC,signal))._embedded;

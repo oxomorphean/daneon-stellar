@@ -171,7 +171,7 @@ export const getExit=(asset:Token,unit:Unit,sizes:string[])=>sourced("Stellar pa
   const rate=await smallRate(asset);
   if (rate===null) return answers.exit.parse({at:Date.now(),asset,rate,rows:[]});
   const wanted=sizes.map(size=>({size,sold:tokensFor(size,unit,rate)})).filter(r=>r.sold>0n);
-  const rows=await batches(wanted,3,async({size,sold})=>{
+  const rows=await batches(wanted,6,async({size,sold})=>{
     const best=await saleCache([asset,sold].join(),signal=>route(asset,"USDC",sold,signal));
     return {size,sold:decimal(sold),received:best && decimal(best.got),via:best?.via??[]};
   });
