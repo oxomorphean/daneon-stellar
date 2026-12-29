@@ -210,7 +210,9 @@ export function ExitFacts({ block, market, live }: { block: Exit; market: Market
           : t(
               "Chưa có lượng nào vừa ngưỡng " + limit + "%. ",
               "No size fits the " + limit + "% limit. ",
-            )) + all;
+            )) +
+          // Laid out for a hurry, the block weighs two routes as well and may do better than one sale.
+          (block.show[0] === "routes" ? "" : all);
   }
 }
 

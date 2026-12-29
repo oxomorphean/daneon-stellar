@@ -254,6 +254,16 @@ describe("What the model answers with", () => {
       show: ["schedule", "sizes"],
       because: "không vội",
     });
+    // One that lays it out plainly against them is corrected.
+    expect(laid(exit, "Thoát 50,000 AQUA ở đâu tốt nhất?")).toMatchObject({
+      show: ["routes", "sizes"],
+      because: "ở đâu",
+    });
+    // Accents the person left out do not hide the words.
+    expect(laid({ ...rush, because: "gấp" }, "ban 50,000 AQUA, gap lam")).toMatchObject({
+      show: ["routes", "sizes"],
+      because: "gap",
+    });
     expect(laid(rush, "Giảm còn một phần mười", rush)).toMatchObject({
       show: ["routes", "sizes"],
       because: "cần gấp",
@@ -377,5 +387,11 @@ describe("The sentence behind an exit", () => {
     ["Phân vân, nên bán hay giữ?", "options"],
     ["Not sure, sell or hold?", "options"],
     ["Exit 10,000 USDY", undefined],
+    ["Bán 10,000 USDY ở đâu tốt nhất?", "routes"],
+    ["Where do I get the best price for 10,000 USDY?", "routes"],
+    ["toi muon ban 3 eth gap hom nay", "routes"],
+    ["khong voi, ban dan 10,000 USDY", "schedule"],
+    ["nen ban hay giu 5 ETH", "options"],
+    ["Bridge the gap in USDY", undefined],
   ])("%s", (words, lead) => expect(leaning(words)?.show[0]).toBe(lead));
 });

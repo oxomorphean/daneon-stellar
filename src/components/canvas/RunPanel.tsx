@@ -127,7 +127,7 @@ export function RunBar({
           ) : (
             <>
               <b>
-                {total} {t("bước", "steps")}
+                {total} {t("bước", total === 1 ? "step" : "steps")}
                 {signs && ", " + count + t(" chữ ký", count === 1 ? " signature" : " signatures")}
               </b>
               <span>

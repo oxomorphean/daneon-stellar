@@ -2,7 +2,14 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { useLanguage, type Translate } from "@/lib/language";
 import { balance, deriveStrategyRunStatus, type DemoInput } from "@/lib/demo/ledger";
 import { localizedError } from "@/lib/localized-error";
-import { formulas, liveNames, toolEnv, type BlockOf } from "@/lib/canvas/blocks";
+import {
+  formulas,
+  liveNames,
+  pricedIn,
+  priceNames,
+  toolEnv,
+  type BlockOf,
+} from "@/lib/canvas/blocks";
 import { most, outs, richer } from "@/lib/exit/sell";
 import type { HistoryData } from "@/lib/market/types";
 import { formatted, units } from "@/lib/payments/amount";
@@ -43,6 +50,7 @@ import { useAccount } from "../wallet/Account";
 import type { Token } from "@/lib/trade/tokens";
 import { Curve, Knob, show, tick, withUnit, type Point } from "./parts";
 import type { Market } from "./useCanvas";
+import { usePrices } from "./useDesk";
 
 export type Props<
   T extends
@@ -646,23 +654,39 @@ export function SwapBlock({
 }: Props<"swap"> & { portfolio: () => void }) {
   // Typing passes through states like "" or "0." that a stored block must not hold.
   const [typed, setTyped] = useState<string>(),
-    { asset, side, pay } = block,
-    plain = String(Number(block.amount.toFixed(7)));
-  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, FAST);
+    { asset, side, pay, want } = block;
+  const board = useFeed<"board">(market.asked ? { kind: "board" } : null, FAST),
+    now = marketFor(board.data, asset, asset === "XLM" ? "USDC" : pay),
+    // The table takes a few seconds on a cold start. The plain prices come sooner.
+    { prices } = usePrices(market.asked && !!want && asset !== "XLM", [asset]),
+    xlm = market.real ? market.now.xlm_price : undefined,
+    usd = asset === "XLM" ? xlm : prices?.[asset],
+    unit = asset === "XLM" || pay === "USDC" ? 1 : xlm,
+    soon = usd && unit ? usd / unit : now,
+    // The first price heard sets the cost, so the amount does not move while it is being read.
+    [first, setFirst] = useState<{ pay: string; price: number }>();
+  if (want && soon && first?.pay !== pay) setFirst({ pay, price: soon });
+  const rate = block.price ?? (first?.pay === pay ? first.price : undefined),
+    cost = want && rate ? Math.max(1e-7, want * rate) : undefined,
+    plain = want
+      ? cost
+        ? String(Number(cost.toFixed(cost < 1 ? 7 : 2)))
+        : ""
+      : String(Number(block.amount.toFixed(7)));
   if (!market.asked) return <Missing market={market} refresh={refresh} />;
   return (
     <Ticket
       key={asset + (block.price ?? "")}
       asset={asset}
-      market={marketFor(board.data, asset, asset === "XLM" ? "USDC" : pay)}
+      market={now}
       order={{ side, pay, amount: typed ?? plain, price: block.price }}
       portfolio={portfolio}
       change={(patch) => {
         if (patch.amount !== undefined) {
           setTyped(patch.amount);
           const n = Number(patch.amount);
-          if (n > 0) change({ ...patch, amount: n }, "amount");
-          else if (patch.side) change({ side: patch.side });
+          if (n > 0) change({ ...patch, amount: n, want: undefined }, "amount");
+          else if (patch.side) change({ side: patch.side, want: undefined });
         } else change(patch);
       }}
     />
@@ -855,10 +879,18 @@ export function PlanBlock({
   );
 }
 
-export function ToolBlock({ block, market, change }: Props<"tool">) {
+export function ToolBlock({ block, market, change, refresh }: Props<"tool">) {
   const { t } = useLanguage(),
     [open, setOpen] = useState(false);
-  const env = toolEnv(block, market.now),
+  const wanted = useMemo(() => pricedIn(block), [block]),
+    feed = usePrices(market.asked, wanted),
+    real = market.real && feed.priced;
+  const env = toolEnv(
+      block,
+      feed.prices
+        ? { ...market.now, desk: { ...market.now.desk, prices: feed.prices } }
+        : market.now,
+    ),
     runs = useMemo(() => formulas(block), [block]),
     plot = block.plot;
   const axis = plot && block.inputs.find((i) => i.key === plot.x)!;
@@ -883,6 +915,17 @@ export function ToolBlock({ block, market, change }: Props<"tool">) {
       key,
     );
   }
+  // Figures from sample prices would pass for live ones.
+  if (wanted.length && !feed.priced)
+    return (
+      <Missing
+        market={market}
+        refresh={market.asked ? feed.retry : refresh}
+        error={
+          feed.loading ? undefined : (feed.error ?? "No verified response. Refresh to try again.")
+        }
+      />
+    );
   return (
     <div className="tool-block" data-plot={!!plot}>
       <div>
@@ -909,7 +952,7 @@ export function ToolBlock({ block, market, change }: Props<"tool">) {
               max={i.max}
               step={i.step ?? (i.max - i.min) / 100}
               unit={i.unit}
-              live={typeof i.value === "string" && market.real ? t("giá thật", "live") : undefined}
+              live={typeof i.value === "string" && real ? t("giá thật", "live") : undefined}
               change={(n) =>
                 change(
                   {
@@ -958,7 +1001,13 @@ export function ToolBlock({ block, market, change }: Props<"tool">) {
                         ),
                       o.expr,
                     )
-                    .replace(new RegExp("\\b(" + liveNames.join("|") + ")\\b", "g"), "[$1]")}
+                    .replace(
+                      new RegExp(
+                        "\\b(" + [...liveNames, ...priceNames.keys()].join("|") + ")\\b",
+                        "g",
+                      ),
+                      "[$1]",
+                    )}
                 </code>
               </li>
             ))}

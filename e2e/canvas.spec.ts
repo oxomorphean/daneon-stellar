@@ -564,6 +564,78 @@ test.describe("The AI canvas", () => {
     );
   });
 
+  test("works out a value and the cost of an order from live token prices", async ({ page }) => {
+    const calc = {
+      id: "worth",
+      type: "tool",
+      title: "0.5 BTC khi giá rơi",
+      wide: true,
+      inputs: [
+        { key: "btc", label: "Số BTC", value: 0.5, min: 0, max: 10, step: 0.1, unit: "BTC" },
+        { key: "giam", label: "Mức giảm", value: 20, min: 0, max: 90, step: 1, unit: "%" },
+      ],
+      outputs: [{ label: "Còn lại", expr: "btc*btc_price*(1-giam/100)", unit: "USDC" }],
+    };
+    const order = {
+      id: "order",
+      type: "swap",
+      title: "Mua AQUA",
+      wide: true,
+      side: "buy",
+      asset: "AQUA",
+      pay: "USDC",
+      amount: 5000,
+      want: 5000,
+    };
+    await model(page, [put(calc), words("Theo giá BTC lúc này."), done], [put(order), done]);
+    let price: number | null = null;
+    await page.route("**/api/trade", (route) => {
+      const ask = route.request().postDataJSON();
+      if (ask.kind === "spots" && price)
+        return route.fulfill({ json: { at: Date.now(), rows: [{ code: "BTC", price }] } });
+      if (ask.kind === "board" && price)
+        return route.fulfill({
+          json: {
+            at: Date.now(),
+            rows: [
+              {
+                code: "AQUA",
+                price: 0.0002,
+                day: 1,
+                week: 1,
+                volume: 1000,
+                trades: 9,
+                spark: [],
+              },
+            ],
+          },
+        });
+      if (ask.kind === "quote")
+        return route.fulfill({
+          json: { at: Date.now(), received: "4990", impact: 0.1, via: [] },
+        });
+      return route.fulfill({
+        status: 502,
+        json: { message: "The market source did not respond." },
+      });
+    });
+    await page.goto(home);
+    await say(page, "Nếu BTC rơi 20% thì 0.5 BTC còn bao nhiêu?");
+    await live(page);
+    // No live price, no figure: a sample one would pass for real.
+    await expect(block(page, "worth").getByRole("alert")).toBeVisible();
+    await expect(block(page, "worth")).not.toContainText("Còn lại");
+    price = 50_000;
+    await block(page, "worth").getByRole("button", { name: "Thử lại" }).click();
+    await expect(block(page, "worth").locator(".stats")).toContainText("20,000 USDC");
+    await say(page, "Mua 5,000 AQUA");
+    const paid = block(page, "order").getByRole("textbox", { name: "Bạn trả" });
+    await expect(paid).toHaveValue("1");
+    // Typing takes over from the amount that was asked for.
+    await paid.fill("50");
+    await expect(paid).toHaveValue("50");
+  });
+
   test("says when Aquarius has no route, and when it did not answer", async ({ page }) => {
     const out = {
       id: "out",

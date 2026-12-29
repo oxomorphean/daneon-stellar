@@ -44,6 +44,40 @@ export function useChain(desk: Pick<Desk, "asset" | "legs">) {
   return { wallet, missing, real: wallet && !missing.length ? wallet : undefined };
 }
 
+/** Live prices of tokens other than XLM and USDC. */
+export function usePrices(asked: boolean, wanted: Token[]) {
+  const spots = useFeed<"spots">(asked && wanted.length ? { kind: "spots" } : null, FAST),
+    fair = spots.data,
+    // A token nobody quotes fairly right now still has its last trades, which are slower to read.
+    quoted = fair?.rows.map((r) => r.code).join() ?? "",
+    thin = fair ? !wanted.every((c) => quoted.split(",").includes(c)) : !!spots.error,
+    board = useFeed<"board">(asked && thin ? { kind: "board" } : null, FAST),
+    traded = board.data;
+  const prices = useMemo(
+    () =>
+      fair || traded
+        ? (Object.fromEntries(
+            [...(traded?.rows ?? []), ...(fair?.rows ?? [])].flatMap((r) =>
+              r.price === null ? [] : [[r.code, r.price]],
+            ),
+          ) as Partial<Record<Token, number>>)
+        : undefined,
+    [fair, traded],
+  );
+  return {
+    prices,
+    loading: spots.loading || (thin && board.loading),
+    since: spots.since,
+    priced: wanted.every((c) => prices?.[c] !== undefined),
+    error: thin ? board.error : undefined,
+    /** Either source may be the one that comes back. */
+    retry: () => {
+      spots.retry();
+      if (thin) board.retry();
+    },
+  };
+}
+
 /** Prices and Blend rates for one strategy, and whether every one of them is live. */
 export function useDesk(
   { now, real, asked, at }: Pick<Market, "now" | "real" | "asked" | "at">,
@@ -59,28 +93,8 @@ export function useDesk(
 } {
   const chain = useTestnetTerms(!!useChain(desk).real),
     extra = usesOf(desk).filter((c) => c !== "XLM" && c !== "USDC"),
-    spots = useFeed<"spots">(asked && extra.length ? { kind: "spots" } : null, FAST),
-    fair = spots.data,
-    // A token nobody quotes fairly right now still has its last trades, which are slower to read.
-    quoted = fair?.rows.map((r) => r.code).join() ?? "",
-    thin = fair ? !extra.every((c) => quoted.split(",").includes(c)) : !!spots.error,
-    board = useFeed<"board">(asked && thin ? { kind: "board" } : null, FAST),
-    traded = board.data,
-    loading = spots.loading || (thin && board.loading);
-  const terms = useMemo(
-    () =>
-      fair || traded
-        ? {
-            ...now.desk,
-            prices: Object.fromEntries(
-              [...(traded?.rows ?? []), ...(fair?.rows ?? [])].flatMap((r) =>
-                r.price === null ? [] : [[r.code, r.price]],
-              ),
-            ) as Partial<Record<Token, number>>,
-          }
-        : now.desk,
-    [now, fair, traded],
-  );
+    { prices, loading, since, priced: known } = usePrices(asked, extra);
+  const terms = useMemo(() => (prices ? { ...now.desk, prices } : now.desk), [now, prices]);
   // Testnet prices decide the amounts to sign. Its lending rates are nobody's market, so what a strategy earns keeps the real ones.
   const signed = chain?.terms,
     there = useMemo(
@@ -94,11 +108,11 @@ export function useDesk(
       priced: !!chain.terms,
       testnet: chain.terms ? "live" : chain.failed ? "failed" : "loading",
     };
-  const priced = real && extra.every((c) => terms.prices?.[c] !== undefined);
+  const priced = real && known;
   return {
     terms,
     loading,
     priced,
-    since: priced ? Math.min(at ?? Infinity, spots.since ?? Infinity) : undefined,
+    since: priced ? Math.min(at ?? Infinity, since ?? Infinity) : undefined,
   };
 }

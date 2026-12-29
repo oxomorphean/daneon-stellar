@@ -104,21 +104,28 @@ const word = (list: string) => new RegExp("(?<!\\p{L})(?:" + list + ")(?!\\p{L})
 const leans: [RegExp, Panel[]][] = [
   [
     word(
-      "không (?:cần )?(?:vội|gấp)|từ từ|bán dần|dần dần|thong thả|phần còn lại|phần (?:không|chưa) bán(?: được)?|no rush|no hurry|not in a hurry|not urgent|slowly|over time|gradually|bit by bit|the rest|the remainder|part that does not sell",
+      "không (?:cần )?(?:vội|gấp)|từ từ|bán dần|dần dần|thong thả|phần còn lại|phần (?:không|chưa) bán(?: được)?|khong (?:can )?(?:voi|gap)|tu tu|ban dan|phan con lai|no rush|no hurry|not in a hurry|not urgent|slowly|over time|gradually|bit by bit|the rest|the remainder|part that does not sell",
     ),
     ["schedule", "sizes"],
   ],
   [
     word(
-      "cần (?:bán |thoát |ra )?gấp|gấp|khẩn cấp|ngay lập tức|càng nhanh càng tốt|(?:trong |ngay )?hôm nay|urgent(?:ly)?|asap|right now|right away|immediately|(?:out )?today|in a hurry",
+      "cần (?:bán |thoát |ra )?gấp|gấp|khẩn cấp|ngay lập tức|càng nhanh càng tốt|(?:trong |ngay )?hôm nay|(?:can|ban|thoat|ra) gap|gap hom nay|(?:trong |ngay )?hom nay|urgent(?:ly)?|asap|right now|right away|immediately|(?:out )?today|in a hurry",
     ),
     ["routes", "sizes"],
   ],
   [
     word(
-      "phân vân|chưa biết|nên bán hay giữ|bán hay giữ|hay là giữ|so các cách|not sure|unsure|undecided|sell or hold|or hold|or keep it",
+      "phân vân|chưa biết|nên bán hay giữ|bán hay giữ|hay là giữ|so các cách|phan van|(?:nen )?ban hay giu|not sure|unsure|undecided|sell or hold|or hold|or keep it",
     ),
     ["options"],
+  ],
+  // Asked where to sell, the ways out answer first. A hurry or a doubt says more, so this comes last.
+  [
+    word(
+      "(?:bán )?ở đâu|chỗ nào|đường nào|sàn nào|giá tốt nhất|(?:ban )?o dau|cho nao|gia tot nhat|where|which (?:route|venue|exchange)|best (?:price|route|place|venue)",
+    ),
+    ["routes", "sizes"],
   ],
 ];
 
@@ -132,10 +139,19 @@ export function leaning(words: string): { show: Panel[]; because: string } | und
 
 const VERB = /^(?:thoát|bán|exit|sell|get out)$/iu;
 
-/** The person's own words, or nothing. Figures and token names have their own place on screen. */
-function quoted(because: string | undefined, words: string) {
-  const text = because?.trim().replace(/^["“']|["”'.,?!]+$/g, ""),
-    at = text ? words.toLowerCase().indexOf(text.toLowerCase()) : -1;
+// One letter stays one letter, so a place in the bare text is the same place in the sentence.
+const bare = (s: string) =>
+  s
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/\p{L}/gu, (c) => (c === "đ" ? "d" : c.normalize("NFD")[0]));
+
+/** The person's own words, or nothing. Figures and token names have their own place on screen. Accents they left out are forgiven. */
+function quoted(because: string | undefined, sentence: string) {
+  const words = sentence.normalize("NFC"),
+    text = because?.trim().replace(/^["“']|["”'.,?!]+$/g, "");
+  let at = text ? words.toLowerCase().indexOf(text.toLowerCase()) : -1;
+  if (text && at < 0 && bare(words) === words.toLowerCase()) at = bare(words).indexOf(bare(text));
   return !text ||
     text.length < 2 ||
     at < 0 ||
@@ -161,7 +177,7 @@ export function layout<T extends { show: Panel[]; because?: string }>(
       because: said,
     };
   if (before) return { show, because: before.show[0] === show[0] ? before.because : undefined };
-  const heard = show[0] === "sizes" && show.length === 1 ? undefined : leaning(words);
+  const heard = leaning(words);
   return heard
     ? { show: heard.show[0] === show[0] ? show : heard.show, because: heard.because }
     : { show: ["sizes"], because: undefined };

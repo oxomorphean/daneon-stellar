@@ -4,7 +4,9 @@ import {
   askSchema,
   assumes,
   checkBlock,
+  checkWords,
   holdsSecret,
+  pricedIn,
   sampleReadings,
   toolEnv,
   formulas,
@@ -118,6 +120,152 @@ describe("Blocks", () => {
       { inputs: [{ ...tool.inputs[0], key: "xlm_price" }, tool.inputs[1]] },
     ])
       expect(() => checkBlock({ ...tool, ...patch })).toThrow();
+  });
+  it("reads the live price of any listed token, and knows which ones", () => {
+    const block = checkBlock({
+      ...tool,
+      inputs: [
+        { key: "held", label: "BTC held", value: 0.5, min: 0, max: 10, unit: "BTC" },
+        {
+          key: "btc_price",
+          label: "BTC price",
+          value: "btc_price",
+          min: 1,
+          max: 1e6,
+          unit: "USDC",
+        },
+      ],
+      outputs: [{ label: "In ETH", expr: "held*btc_price/eth_price", unit: "ETH" }],
+      plot: undefined,
+    }) as BlockOf<"tool">;
+    expect(pricedIn(block)).toEqual(["BTC", "ETH"]);
+    const now = {
+      ...sampleReadings,
+      desk: { ...sampleReadings.desk, prices: { BTC: 50_000, ETH: 2000 } },
+    };
+    expect(formulas(block)[0](toolEnv(block, now))).toBe(12.5);
+  });
+  it("sends back a price, a rate or a formula from memory", () => {
+    const calc = (input: object, outputs: object[] = [{ label: "Out", expr: "weekly*26" }]) =>
+        ({
+          ...checkBlock(tool),
+          title: "Calc",
+          inputs: [
+            { key: "weekly", label: "Weekly", value: 50, min: 1, max: 500, unit: "USDC" },
+            { min: 0, max: 1e6, unit: "USDC", ...input },
+          ],
+          outputs: outputs.map((o) => ({ unit: "", ...o })),
+          plot: undefined,
+        }) as Block,
+      check = (block: Block, words: string, before?: Block) => () =>
+        checkWords(block, words, "vi", before);
+    const price = calc({ key: "gia", label: "Giá mua", value: 60_000 });
+    expect(check(price, "Hòa vốn khi mua BTC")).toThrow("btc_price");
+    expect(check(price, "Tôi mua BTC lúc 60,000")).not.toThrow();
+    expect(check(price, "tăng phí", price)).not.toThrow();
+    expect(
+      check(calc({ key: "goal", label: "Giá mục tiêu", value: 60_000 }), "Hòa vốn BTC"),
+    ).not.toThrow();
+    expect(
+      check(calc({ key: "worth", label: "Giá trị BTC", value: 60_000 }), "Lãi BTC"),
+    ).not.toThrow();
+    expect(
+      check(calc({ key: "fx", label: "Tỷ giá EUR/USD", value: 1.08 }), "EURC lệch bao nhiêu?"),
+    ).toThrow("exchange rate");
+    expect(
+      check(calc({ key: "x", label: "Ngưỡng thanh lý", value: 80 }), "Health factor là gì?"),
+    ).toThrow("loan block");
+    const lost = (expr: string) =>
+      check(
+        calc({ key: "m", label: "Price move", value: 20, min: -90, max: 300, unit: "%" }, [
+          { label: "Impermanent loss", expr },
+        ]),
+        "What is impermanent loss?",
+      );
+    expect(lost("(2*sqrt(1+m/100)/(1+m/100)-1)*100")).toThrow("2+m/100");
+    expect(lost("(2*sqrt(1+m/100)/(2+m/100)-1)*100")).not.toThrow();
+    expect(lost("weekly*(1-2*sqrt(1+m/100)/(2+m/100))")).not.toThrow();
+  });
+  it("counts an order in what the person counted", () => {
+    const ticket = (patch: object) =>
+      checkBlock({ id: "t", type: "swap", title: "Lệnh", asset: "AQUA", amount: 5000, ...patch });
+    const buy = checkWords(ticket({}), "Mua 5,000 AQUA", "vi");
+    expect(buy).toMatchObject({ want: 5000 });
+    expect(checkWords(ticket({}), "Mua AQUA bằng 5,000 USDC", "vi")).not.toHaveProperty("want");
+    // What was wanted stays through an edit that is about something else, and goes once USDC is named.
+    expect(checkWords(buy, "trả bằng XLM", "vi", buy)).toMatchObject({ want: 5000 });
+    expect(
+      checkWords({ ...buy, amount: 50 } as Block, "thôi mua 50 USDC", "vi", buy),
+    ).not.toHaveProperty("want");
+    expect(() =>
+      checkWords(ticket({ side: "sell", asset: "XLM", amount: 1000 }), "Bán 1000 USDC XLM", "vi"),
+    ).toThrow("exit block");
+    expect(
+      checkWords(
+        ticket({ side: "sell", asset: "XLM", amount: 1000 }),
+        "đổi 1000 XLM sang USDC",
+        "vi",
+      ),
+    ).toMatchObject({ amount: 1000 });
+  });
+  it("sends back a strategy that is not what the sentence asked for", () => {
+    const start = (patch: object) =>
+        checkBlock({
+          id: "s",
+          type: "strategy",
+          title: "Plan",
+          amount: 2000,
+          asset: "XLM",
+          ...patch,
+        }),
+      loop = (share: number, title = "Long XLM") =>
+        start({
+          title,
+          legs: [
+            ["s1", "supply", "wallet", 100],
+            ["b1", "borrow", "s1", share],
+            ["x1", "buy", "b1", 100],
+            ["s2", "supply", "x1", 100],
+            ["b2", "borrow", "s2", share],
+            ["x2", "buy", "b2", 100],
+          ].map(([id, kind, from, n]) => ({ id, kind, from: [{ id: from, share: n }] })),
+        }),
+      check = (block: Block, words: string) => () => checkWords(block, words, "vi");
+    expect(check(loop(45), "Long XLM x2 với 2,000 XLM")).toThrow("1.65");
+    expect(check(loop(62), "Long XLM x2 với 2,000 XLM")).not.toThrow();
+    expect(check(loop(62, "Long XLM 3x"), "Long XLM 3x with 2,000 XLM")).toThrow("out of reach");
+    expect(check(loop(62), "Long XLM 3x with 2,000 XLM")).not.toThrow();
+    const weekly = (amount: number) =>
+      start({
+        asset: "USDC",
+        amount,
+        legs: [
+          { id: "d", kind: "dca", from: [{ id: "wallet", share: 100 }], to: "BTC", times: 26 },
+        ],
+      });
+    expect(check(weekly(100), "DCA 100 USDC mỗi tuần vào BTC trong 6 tháng")).toThrow(
+      "whole budget",
+    );
+    expect(check(weekly(2600), "DCA 100 USDC mỗi tuần vào BTC trong 6 tháng")).not.toThrow();
+    const held = start({
+      amount: 10_000,
+      legs: [{ id: "h", kind: "keep", from: [{ id: "wallet", share: 100 }] }],
+    });
+    expect(check(held, "XLM lên 0.5 thì 10,000 XLM đáng bao nhiêu?")).toThrow("target price");
+    expect(check({ ...held, shock: 20 } as Block, "XLM lên 20% thì sao?")).not.toThrow();
+  });
+  it("compares only what was asked about", () => {
+    const all = checkBlock({
+      id: "c",
+      type: "compare",
+      title: "Exit cost",
+      assets: ["USDY", "USTRY"],
+      amount: 10_000,
+    });
+    expect(() => checkWords(all, "Where do I get the best price for 10,000 USDY?", "en")).toThrow(
+      "USDY alone",
+    );
+    expect(() => checkWords(all, "How does USDY compare with the others?", "en")).not.toThrow();
   });
   it("marks figures the person never gave", () => {
     const block = checkBlock(loan);
@@ -351,6 +499,80 @@ describe("Composing with DeepSeek", () => {
     expect(await said("Đã ký 10000 XLM.")).toBe(false);
   });
 
+  it("holds the sentence against the blocks that came", async () => {
+    const legs = (...kinds: [string, string, string, number, string?][]) =>
+      kinds.map(([id, kind, from, share, to]) => ({
+        id,
+        kind,
+        from: [{ id: from, share }],
+        ...(to && { to }),
+      }));
+    const plan = {
+      id: "plan",
+      type: "strategy",
+      title: "Vay mua BTC",
+      amount: 10_000,
+      asset: "XLM",
+      legs: legs(
+        ["lend", "supply", "wallet", 100],
+        ["loan", "borrow", "lend", 40],
+        ["btc", "buy", "loan", 100, "BTC"],
+      ),
+    };
+    const said = async (text: string, say: string, ...blocks: unknown[]) =>
+      (
+        await run({ ...ask, locale: "vi", text }, lines(...blocks.map((put) => ({ put })), { say }))
+      ).out.flatMap((e) => (e.type === "say" ? [e.text] : []));
+    const borrow = "Thế chấp 10,000 XLM, vay 40% rồi mua BTC";
+    // Every XLM is lent, so nothing is left to keep.
+    expect(await said(borrow, "Vay USDC mua BTC, phần còn lại giữ.", plan)).toEqual([]);
+    expect(await said(borrow, "Vay USDC mua BTC.", plan)).toHaveLength(1);
+    const kept = {
+      ...plan,
+      legs: [
+        ...plan.legs.map((l) =>
+          l.id === "lend" ? { ...l, from: [{ id: "wallet", share: 70 }] } : l,
+        ),
+        ...legs(["cash", "keep", "wallet", 30]),
+      ],
+    };
+    expect(await said(borrow, "Vay USDC mua BTC, phần còn lại giữ.", kept)).toHaveLength(1);
+    // A figure set in a block is no claim, one that is nowhere is.
+    expect(await said("an toàn hơn", "Vay còn 40%, giữ 30% trong ví.", kept)).toHaveLength(1);
+    expect(await said("an toàn hơn", "Vay còn 40%, lãi 12%.", kept)).toEqual([]);
+    const sale = { id: "out", type: "exit", title: "Thoát USDY", asset: "USDY", amount: 10_000 };
+    expect(await said("Bán 10,000 USDY", "Các cỡ bán của 10,000 USDC.", sale)).toEqual([]);
+    expect(
+      await said(
+        "USDY có pool không? Bán 10,000 USDY",
+        "USDY không có pool nào trong danh sách.",
+        sale,
+      ),
+    ).toEqual([]);
+    // Nothing to show and nothing true to say still gets an answer.
+    expect(await said("Tạo LP USDY/XLM", "USDY không có pool nào.")).toEqual([
+      "Chưa dựng được yêu cầu này ở đây.",
+    ]);
+    const { out } = await run(
+      { ...ask, text: "make it safer" },
+      lines({ put: loan }, { say: "Giảm mức vay." }),
+    );
+    expect(out.map((e) => e.type)).toEqual(["start", "put", "done"]);
+  });
+  it("lets a refusal stand when its block was refused too", async () => {
+    const short = {
+        ...basket(),
+        id: "short",
+        view: "down",
+        legs: [{ id: "keep", kind: "keep", from: [{ id: "wallet", share: 100 }] }],
+      },
+      answer = lines({ put: short }, { say: "Only XLM can be shorted here." });
+    const { out } = await run({ ...ask, text: "Short BTC with 1000 USDC" }, answer, answer);
+    expect(out.filter((e) => e.type !== "start")).toEqual([
+      { type: "say", text: "Only XLM can be shorted here." },
+      { type: "done" },
+    ]);
+  });
   it("reads objects out of text that is still arriving", () => {
     const reader = objects();
     expect(reader.push('```json\n{"say":"a } \\" {"}')).toEqual(['{"say":"a } \\" {"}']);
@@ -362,8 +584,8 @@ describe("Composing with DeepSeek", () => {
       ask,
       lines({ say: "Pull the price down." }, { put: loan }, { put: tool }),
     );
-    expect(out.map((e) => e.type)).toEqual(["say", "start", "put", "start", "put", "done"]);
-    expect(out[2]).toMatchObject({ block: { id: "loan", days: 30 } });
+    expect(out.map((e) => e.type)).toEqual(["start", "put", "start", "put", "say", "done"]);
+    expect(out[1]).toMatchObject({ block: { id: "loan", days: 30 } });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it("reports a refused block instead of only talking about it", async () => {
@@ -489,7 +711,7 @@ describe("Composing with DeepSeek", () => {
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line).type),
-      ).toEqual(["say", "start", "put", "done"]);
+      ).toEqual(["start", "put", "say", "done"]);
       expect(text).not.toContain("unit-key");
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 402 })));
       expect(await (await post(ask)).text()).toContain("insufficient credit");

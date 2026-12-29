@@ -9,6 +9,7 @@ import {
   deskEnv,
   deskNames,
   legKinds,
+  priceOf,
   MAX_LEGS,
   run,
   sampleDesk,
@@ -18,7 +19,7 @@ import {
 import { sampleTerms, type Terms } from "../sim/loan";
 import { amount, N, plain } from "../sim/sentence";
 import { actions, checkPlan, MAX_STEPS } from "../strategy/schema";
-import { listed, tokens } from "../trade/tokens";
+import { listed, tokens, type Token } from "../trade/tokens";
 import { frames } from "../trade/types";
 import { briefSchema, walletId } from "../wallet/wallet";
 import { ExprError, parse } from "./expr";
@@ -36,6 +37,12 @@ export const liveNames = [
 ] as const;
 
 export type LiveName = (typeof liveNames)[number];
+
+/** The same for the other listed tokens: `btc_price` is the price of BTC in USDC. */
+export const priceNames = new Map<string, Token>(
+  listed.filter((c) => c !== "XLM").map((c) => [c.toLowerCase() + "_price", c]),
+);
+const toolNames = [...liveNames, ...priceNames.keys()];
 
 export type Readings = Record<LiveName, number> & {
   terms: Terms;
@@ -202,7 +209,7 @@ const key = z.string().regex(/^[a-z][a-z0-9_]{0,23}$/),
 const input = z.strictObject({
   key,
   label: title,
-  value: z.union([z.number(), z.enum(liveNames)]),
+  value: z.union([z.number(), z.enum(toolNames)]),
   min: z.number(),
   max: z.number(),
   step: z.number().positive().optional(),
@@ -260,6 +267,8 @@ const swap = z.strictObject({
   asset: z.enum(listed),
   pay: pay.default("USDC"),
   amount: range(0.0000001, 1e9),
+  /** Tokens to receive on a buy, filled in by the app. The live price then sets what is paid. */
+  want: range(0.0000001, 1e9).optional(),
   /** Set for a limit order, in the pay asset. */
   price: range(1e-9, 1e9).optional(),
 });
@@ -360,7 +369,7 @@ export function checkBlock(value: unknown): Block {
   if (block.type === "tool") {
     if (
       !unique(block.inputs.map((i) => i.key)) ||
-      block.inputs.some((i) => (liveNames as readonly string[]).includes(i.key))
+      block.inputs.some((i) => toolNames.includes(i.key) && i.value !== i.key)
     )
       throw new ExprError("repeated input key");
     if (
@@ -380,17 +389,33 @@ export function checkBlock(value: unknown): Block {
 }
 
 export function toolEnv(block: BlockOf<"tool">, now: Readings): Record<string, number> {
-  return {
+  const live: Record<string, number> = {
     ...Object.fromEntries(liveNames.map((n) => [n, now[n]])),
+    ...Object.fromEntries([...priceNames].map(([name, coin]) => [name, priceOf(coin, now.desk)])),
+  };
+  return {
+    ...live,
     ...Object.fromEntries(
-      block.inputs.map((i) => [i.key, typeof i.value === "number" ? i.value : now[i.value]]),
+      block.inputs.map((i) => [i.key, typeof i.value === "number" ? i.value : live[i.value]]),
     ),
   };
 }
 
+/** Tokens whose live price a tool reads. */
+export function pricedIn(block: BlockOf<"tool">): Token[] {
+  const read = [
+    ...block.inputs.map((i) => String(i.value)),
+    ...block.outputs.map((o) => o.expr),
+    block.plot?.expr ?? "",
+  ].join(" ");
+  return [...priceNames].flatMap(([name, coin]) =>
+    new RegExp("\\b" + name + "\\b").test(read) ? [coin] : [],
+  );
+}
+
 /** Compiled outputs in order, then the plot when there is one. */
 export function formulas(block: BlockOf<"tool">) {
-  const names = new Set<string>([...liveNames, ...block.inputs.map((i) => i.key)]);
+  const names = new Set<string>([...toolNames, ...block.inputs.map((i) => i.key)]);
   return [...block.outputs.map((o) => o.expr), ...(block.plot ? [block.plot.expr] : [])].map((e) =>
     parse(e, names),
   );
@@ -414,6 +439,108 @@ export function checkView(block: BlockOf<"strategy">) {
     );
 }
 
+const MULTIPLE =
+  /(?<![\p{L}\d.,])x\s?(\d(?:[.,]\d)?)(?![\p{L}\d%])|(?<![\d.,])(\d(?:[.,]\d)?)\s?x(?![\p{L}\d])/iu;
+
+/** "Long x2" has to hold twice the capital in market tokens. Two loans of 45% only reach 1.65. */
+function checkMultiple(block: BlockOf<"strategy">, words: string) {
+  const m = words.match(MULTIPLE),
+    wanted = m && Number((m[1] ?? m[2]).replace(",", "."));
+  if (!wanted || wanted <= 1 || !block.legs.some((l) => l.kind === "borrow")) return;
+  const start = { ...block, shock: 0, moves: {} },
+    nodes = build(start, sampleDesk),
+    held = tilt(start, nodes, sampleDesk) / nodes[0].value;
+  if (held <= 0) return;
+  if (wanted > 2.2 && (held < 1.85 || MULTIPLE.test(block.title)))
+    throw new Error(
+      "x" +
+        wanted +
+        " is out of reach here. Build about x2, leave the multiple out of the title and say that x2 is the most this can hold",
+    );
+  if (wanted <= 2.2 && Math.abs(held - wanted) > 0.12)
+    throw new Error(
+      "the person asked for x" +
+        wanted +
+        " but these legs hold " +
+        held.toFixed(2) +
+        " times the capital. For x2: supply all, borrow 62, buy, supply that, borrow 62, buy",
+    );
+}
+
+/** Two misreadings of a plain sentence that still make a valid strategy. */
+function checkBudget(block: BlockOf<"strategy">, words: string) {
+  const times = block.legs.find((l) => l.kind === "dca")?.times;
+  if (
+    times &&
+    saidIn(words).includes(block.amount) &&
+    /(?:mỗi|hằng|hàng|một) (?:ngày|tuần|tháng)|(?<!\p{L})(?:(?:every|per|a|each) (?:day|week|month)|daily|weekly|monthly)(?!\p{L})/iu.test(
+      words,
+    )
+  )
+    throw new Error(
+      "amount is the whole budget, so it is " + block.amount + " times the number of purchases",
+    );
+  if (
+    !block.shock &&
+    block.legs.every((l) => l.kind === "keep") &&
+    /(?<!\p{L})(?:lên|đến|tới|xuống|còn|về|to|at|hits?|reach(?:es)?)\s+\$?\d+(?:[.,]\d+)*(?!\s*(?:%|percent|phần trăm))/iu.test(
+      words,
+    )
+  )
+    throw new Error(
+      "the person named a target price, which this leaves out. Send a tool instead, with the holding and that price as inputs and their product as the output",
+    );
+}
+
+const FOREX =
+  /tỷ giá|tỉ giá|exchange rate|(?<!\p{L})(?:eur|gbp|jpy|vnd|usd)\s?[/_]?\s?(?:usd|eur|gbp|jpy|vnd)(?!\p{L})/iu;
+
+/** What an even pool loses against holding when one side moves by `m` percent. */
+const slip = (m: number) => (2 * Math.sqrt(1 + m / 100)) / (2 + m / 100) - 1;
+
+/** A calculator is arithmetic over what the person gave. A price or a protocol limit from memory would look like a real one. */
+function checkTool(block: BlockOf<"tool">, words: string, before?: Block) {
+  if (/health factor|liquidat|thanh lý/iu.test(labels(block).join(" ")))
+    throw new Error(
+      "a tool cannot know Blend’s liquidation parameters. Send a loan block instead, with 10,000 XLM and ltv 40 when the person gave none",
+    );
+  const env = toolEnv(block, sampleReadings);
+  formulas(block).forEach((fn, i) => {
+    const label = (block.outputs[i] ?? block.plot!).label;
+    if (
+      /impermanent loss|tổn thất tạm thời/iu.test(label) &&
+      !block.inputs.some((input) => {
+        const scale = (m: number) => fn({ ...env, [input.key]: m }) / slip(m);
+        return Math.abs(scale(44) / scale(-36) - 1) < 1e-6;
+      })
+    )
+      throw new Error(
+        "impermanent loss over a price move m in percent is (2*sqrt(1+m/100)/(2+m/100)-1)*100. Use that, with one input for the move",
+      );
+  });
+  const said = saidIn(words),
+    old = before?.type === "tool" ? before.inputs : [];
+  for (const i of block.inputs) {
+    if (typeof i.value !== "number" || said.includes(i.value)) continue;
+    if (old.some((o) => o.key === i.key && o.value === i.value)) continue;
+    const name = i.label + " " + i.key;
+    if (FOREX.test(name))
+      throw new Error(
+        "you do not know exchange rates and the app has none. Send a token block of the token instead, and say that no exchange rate is available",
+      );
+    if (i.unit.includes("%")) continue;
+    if (!/giá(?! trị)|(?<!\p{L})(?:gia|price)(?!\p{L})/iu.test(name.replaceAll("_", " "))) continue;
+    // A target is anyone's guess, and marked as one. "Entry price" in a tool about BTC is the price of BTC.
+    if (/cuối|mục tiêu|chốt|cắt|target|final|end|stop|future|if /iu.test(i.label)) continue;
+    const coin = named(name)[0] ?? named(block.title + " " + words)[0];
+    if (coin)
+      throw new Error('use "value":"' + coin.toLowerCase() + '_price" for the price of ' + coin);
+  }
+}
+
+const COMPARES =
+  /(?<!\p{L})(?:so|khác|hơn|những|compar\w*|versus|vs|others?|alternatives?|against|than|which|cheapest)(?!\p{L})/iu;
+
 /** What the person wrote decides which token leaves and what the figure counts. A model that disagrees is corrected or refused. */
 export function checkWords(
   block: Block,
@@ -423,6 +550,27 @@ export function checkWords(
 ): Block {
   if (locale === "en" && VIETNAMESE.test(labels(block).join(" ")) && !VIETNAMESE.test(words))
     throw new Error("LANG is en, so every title, label and unit must be in English");
+  if (block.type === "tool") checkTool(block, words, before);
+  if (block.type === "strategy") {
+    checkMultiple(block, words);
+    checkBudget(block, words);
+  }
+  if (block.type === "swap") {
+    const counted = unitIn(words, block.asset, block.amount);
+    if (block.side === "sell" && counted === "USDC" && block.asset !== "USDC")
+      throw new Error(
+        "the amount of a sell counts " +
+          block.asset +
+          ", and the person gave USDC. Send an exit block with unit USDC",
+      );
+    // "Buy 5,000 AQUA" counts what comes in. The ticket works out what that costs from the live price.
+    const old = before?.type === "swap" ? before : undefined,
+      { want, ...rest } = block,
+      kept = want !== undefined && want === old?.want && block.amount === old.amount;
+    return block.side === "buy" && (counted === "token" || (kept && !counted))
+      ? { ...rest, want: counted ? block.amount : want }
+      : rest;
+  }
   if (block.type !== "exit" && block.type !== "compare") return block;
   const asked = named(words),
     known =
@@ -430,6 +578,8 @@ export function checkWords(
   const chosen = block.type === "exit" ? [block.asset] : block.assets;
   if (asked.length && !chosen.some((a) => asked.includes(a) || known.includes(a)))
     throw new Error("the person named " + asked.join(", ") + ", not " + chosen.join(", "));
+  if (block.type === "compare" && asked.length === 1 && !before && !COMPARES.test(words))
+    throw new Error("the person asked about " + asked[0] + " alone. Send an exit block for it");
   if (block.type !== "exit") return block;
   const old = before?.type === "exit" ? before : undefined;
   return blockSchema.parse({
@@ -440,7 +590,7 @@ export function checkWords(
   });
 }
 
-const VIETNAMESE = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu;
+export const VIETNAMESE = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu;
 
 // Words that mean something in only one of the two languages, even typed without accents. "the", "can" and "to" are both.
 const ENGLISH =
@@ -505,10 +655,22 @@ function figures(block: Block): number[] {
   }
 }
 
+const saidIn = (words: string) =>
+  [...plain(words).matchAll(new RegExp(N, "g"))].map((m) => amount(m[1], m[2]));
+
+/** Figures a block was set to. Repeating one is no claim. A tool's inputs may be rates, so they stay out. */
+export const settings = (block: Block): number[] => [
+  ...(block.type === "tool" ? [] : figures(block)),
+  ...(block.type === "exit" ? [block.limit] : []),
+  ...(block.type === "strategy"
+    ? block.legs.flatMap((l) => [...l.from.map((f) => f.share), ...(l.times ? [l.times] : [])])
+    : []),
+  ...("days" in block ? [block.days] : []),
+];
+
 /** Whether the model filled in a figure that the person never gave. */
 export function assumes(block: Block, words: string, before?: Block) {
-  const said = [...plain(words).matchAll(new RegExp(N, "g"))].map((m) => amount(m[1], m[2]));
-  const known = [...said, ...(before ? figures(before) : [])];
+  const known = [...saidIn(words), ...(before ? figures(before) : [])];
   return figures(block).some((n) => !known.some((k) => Math.abs(k - n) < 1e-9));
 }
 

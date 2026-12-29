@@ -41,9 +41,10 @@ One server reads for everyone, so more visitors do not mean more reads of the sa
 
 ## What the checks stop
 
-- **Invented figures.** A sentence that states a number the person did not type is dropped. Prices and rates come from [named live readings](../src/lib/canvas/blocks.ts), never from the model.
+- **Invented figures.** A sentence that states a number is dropped, unless the person typed it or a block was set to it. Prices and rates come from [named live readings](../src/lib/canvas/blocks.ts), never from the model. A calculator with a price typed from memory is sent back.
+- **A sentence that does not match.** The model speaks after its blocks, and the server holds the sentence against them. One that keeps “the rest” when nothing is kept, or says a token has no market, is dropped.
 - **Unsafe formulas.** [expr.ts](../src/lib/canvas/expr.ts) parses arithmetic only. A result that ignores its inputs is removed.
-- **A strategy that points the wrong way.** One meant to gain from a fall is run against a fall first.
+- **A strategy that points the wrong way.** One meant to gain from a fall is run against a fall first. “x2” must hold twice the capital, and “100 a week” must budget every week.
 - **The wrong token.** If the person named a token, the block must use it.
 - **Claims of action.** The model cannot say it signed, closed or repaid anything. Only the person can sign.
 
