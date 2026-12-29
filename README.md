@@ -2,6 +2,8 @@
 
 **Say what you hold and how much you can lose. Get a plan to sell it on Stellar, built as a working interface.**
 
+**Try it now: [daneon-stellar.vercel.app](https://daneon-stellar.vercel.app)**. The AI chat is on, and there is nothing to install.
+
 Tokens are easy to buy on Stellar and can be hard to leave. On 29 December 2026 we asked Mainnet what selling 10,000 USDC worth of each of the 19 tokens DaNeon lists would bring, on Stellar’s own exchange and on Aquarius. **On 8 of them, more than 1% was lost even at the better of the two.** Selling 1 BTC in one go returned 22,617 USDC, less than half of its price. [All 19 results](docs/exit-survey.md), and the script to run it again.
 
 Type *“Exit 1 BTC, 3% loss at most”*:
@@ -49,7 +51,7 @@ To turn on free-form chat, copy `.env.example` to `.env.local`, set `DEEPSEEK_AP
 6. Under **Details**, **Dry run** checks Testnet prices, liquidity and limits without signing, and **Step by step** signs one step at a time.
 7. **Positions** reads the loan back from the network. Repay **All**, then withdraw.
 8. Start over with **BTC / ETH basket**. Drag a price under **Scenario** and watch the health factor. **Details** opens the profit curve and the stress test.
-9. With a DeepSeek key, ask *“I think XLM will fall. I have 1,000 USDC, what can I do?”*, then *“safer”*, or *“Rescue a loan, 20,000 XLM collateral, 1,300 USDC debt”*. **Sign for real on Testnet** works on the first one too. Friendbot gives XLM only, so the throwaway wallet swaps some for USDC first. Testnet sells little USDC, so the app names the most it can sign and one button lowers the capital to it.
+9. On the [live site](https://daneon-stellar.vercel.app), or with your own DeepSeek key, ask *“I think XLM will fall. I have 1,000 USDC, what can I do?”*, then *“safer”*, or *“Rescue a loan, 20,000 XLM collateral, 1,300 USDC debt”*. **Sign for real on Testnet** works on the first one too. Friendbot gives XLM only, so the throwaway wallet swaps some for USDC first. Testnet sells little USDC, so the app names the most it can sign and one button lowers the capital to it.
 
 ## What is real and what is not
 
@@ -134,7 +136,7 @@ Everything is optional. The full list is in [.env.example](.env.example).
 | `DANEON_DEFAULT_LOCALE` | `en` with `npm run demo` | `vi` for Vietnamese. The globe button switches at any time |
 | `PORT`, `HOST` | 3401, 127.0.0.1 | Where `npm run demo` listens |
 
-**Hosting.** Signing needs HTTPS. Limits are counted in memory, so run a single long-lived instance: a restart or a second copy counts from zero. Set `DANEON_AI_DAILY` to what you can afford, since one question can use two model calls, and keep little credit on that DeepSeek account.
+**Hosting.** Signing needs HTTPS. Limits are counted in memory, so run a single long-lived instance: a restart or a second copy counts from zero. The live site runs on Vercel, where that can happen, so the credit on its DeepSeek account is the real limit. Set `DANEON_AI_DAILY` to what you can afford, since one question can use two model calls, and keep little credit on that DeepSeek account.
 
 ## Earlier work
 
