@@ -6,9 +6,11 @@ import {
   between,
   biggest,
   MOST,
+  most,
   outs,
   parts,
   passes,
+  richer,
   split,
   waiting,
   type Out,
@@ -65,7 +67,7 @@ function useCloser(
 function useExit(block: Exit, market: Market) {
   const { asset, amount, unit, limit } = block,
     whole = useFeed<"exit">(
-      market.asked ? { kind: "exit", asset, unit, sizes: parts(amount) } : null,
+      market.asked ? { kind: "exit", asset, unit, sizes: parts(amount), aquarius: true } : null,
       FAST,
       300,
     ),
@@ -163,23 +165,28 @@ export function ExitFacts({ block, market, live }: { block: Exit; market: Market
     </p>
   ) : null;
   function answer(full: Out) {
-    const all =
-      full.cost === undefined
-        ? t(
-            "Không ai mua hết " + show(full.sold) + " " + asset + " một lần.",
-            "Nobody buys all " + show(full.sold) + " " + asset + " at once.",
-          )
-        : t("Bán hết một lần mất ", "Selling it all at once loses ") +
-          share(full.cost) +
-          t(", còn ", ", leaving ") +
-          show(full.got!) +
-          " USDC.";
-    return passes(full, limit)
+    const { got, cost } = most(full),
+      there = !!richer(full),
+      all =
+        cost === undefined
+          ? t(
+              "Không ai mua hết " + show(full.sold) + " " + asset + " một lần.",
+              "Nobody buys all " + show(full.sold) + " " + asset + " at once.",
+            )
+          : (there
+              ? t("Bán hết một lần trên Aquarius mất ", "Selling it all on Aquarius loses ")
+              : t("Bán hết một lần mất ", "Selling it all at once loses ")) +
+            share(cost) +
+            t(", còn ", ", leaving ") +
+            show(got!) +
+            " USDC.";
+    return cost !== undefined && cost <= limit
       ? t(
-          "Bán hết " + show(full.sold) + " " + asset + " vẫn trong ngưỡng " + limit + "%, nhận ",
-          "All " + show(full.sold) + " " + asset + " sells inside the " + limit + "% limit, for ",
+          "Bán hết " + show(full.sold) + " " + asset + (there ? " trên Aquarius" : ""),
+          "All " + show(full.sold) + " " + asset + " sells" + (there ? " on Aquarius" : ""),
         ) +
-          show(full.got!) +
+          t(" vẫn trong ngưỡng " + limit + "%, nhận ", " inside the " + limit + "% limit, for ") +
+          show(got!) +
           " USDC."
       : (best
           ? t(
@@ -326,46 +333,65 @@ export function ExitBlock({
   // Out today is the better of one sale and two routes, so the answer waits for both.
   const away = plan && rest.data?.detour,
     pair = away && lead ? lead.got! + Number(away.received) : undefined,
-    today = Math.max(full.got ?? 0, pair ?? 0),
+    there = full.aqua ?? undefined,
+    today = Math.max(full.got ?? 0, pair ?? 0, there?.got ?? 0),
+    // Too much for Stellar's own exchange, but not for Aquarius.
+    elsewhere = !fits && !!there && there.cost <= limit,
+    gains = richer(full),
     asking = searching || (urgent && !!plan && rest.loading);
   const answer = asking
     ? t("Đang tìm đường bán…", "Finding the way out…")
     : fits
       ? t("Bán hết ngay ", "Sell all ") + show(full.sold) + " " + asset + t("", " now")
-      : urgent
-        ? !today
-          ? t("Không ai mua hết ngay", "Nobody buys it all now")
-          : t("Ra hết ngay còn ", "All out now: ") + show(today) + " USDC"
-        : lead
-          ? t("Bán ngay ", "Sell ") +
-            show(lead.sold) +
-            t(", chờ bán ", " now, leave ") +
-            show(left) +
-            t("", " waiting")
-          : t("Chờ bán cả ", "Leave all ") + show(full.sold) + " " + asset + t("", " waiting");
+      : elsewhere
+        ? t("Bán hết ngay trên Aquarius", "Sell it all on Aquarius now")
+        : urgent
+          ? !today
+            ? t("Không ai mua hết ngay", "Nobody buys it all now")
+            : t("Ra hết ngay còn ", "All out now: ") + show(today) + " USDC"
+          : lead
+            ? t("Bán ngay ", "Sell ") +
+              show(lead.sold) +
+              t(", chờ bán ", " now, leave ") +
+              show(left) +
+              t("", " waiting")
+            : t("Chờ bán cả ", "Leave all ") + show(full.sold) + " " + asset + t("", " waiting");
   const sale = fits ? full : lead;
   const under = asking
     ? undefined
-    : urgent && !fits
+    : elsewhere
       ? [
-          !!today &&
-            t("Mất ", "Loses ") + portion(Math.max(0, (1 - today / (full.sold * rate)) * 100)),
-          t("Trong ngưỡng " + limit + "% ", "Inside the " + limit + "% limit ") +
+          t("Nhận ", "Get ") + sum(there.got) + t(", mất ", ", losing ") + portion(there.cost),
+          t(
+            "Lệnh bên dưới dùng sàn gốc của Stellar, nơi ",
+            "The orders below use Stellar’s own exchange, where ",
+          ) +
             (lead
-              ? t("chỉ bán được ", "only ") + show(lead.sold) + " " + asset + t("", " sells")
-              : t("chưa bán được gì", "nothing sells")),
+              ? t("chỉ " + show(lead.sold) + " vừa ngưỡng", "only " + show(lead.sold) + " fits")
+              : t("chưa lượng nào vừa ngưỡng", "nothing fits")),
         ]
-      : [
-          sale
-            ? t("Nhận ", "Get ") +
-              sum(sale.got!) +
-              t(" ngay, mất ", " now, losing ") +
-              portion(sale.cost!)
-            : t(
-                "Chưa có lượng nào vừa ngưỡng " + limit + "%",
-                "No size fits the " + limit + "% limit",
-              ),
-        ];
+      : urgent && !fits
+        ? [
+            !!today &&
+              t("Mất ", "Loses ") +
+                portion(Math.max(0, (1 - today / (full.sold * rate)) * 100)) +
+                (today === there?.got ? t(" trên Aquarius", " on Aquarius") : ""),
+            t("Trong ngưỡng " + limit + "% ", "Inside the " + limit + "% limit ") +
+              (lead
+                ? t("chỉ bán được ", "only ") + show(lead.sold) + " " + asset + t("", " sells")
+                : t("chưa bán được gì", "nothing sells")),
+          ]
+        : [
+            sale
+              ? t("Nhận ", "Get ") +
+                sum(sale.got!) +
+                t(" ngay, mất ", " now, losing ") +
+                portion(sale.cost!)
+              : t(
+                  "Chưa có lượng nào vừa ngưỡng " + limit + "%",
+                  "No size fits the " + limit + "% limit",
+                ),
+          ];
 
   const order = {
       type: "swap" as const,
@@ -496,6 +522,24 @@ export function ExitBlock({
               {now.cost === undefined ? t("không bán được", "no buyers") : lost(now.cost)}
             </b>
           </p>
+          {now.size === full.size && (
+            <p
+              className="exit-warn"
+              data-testid="exit-aqua"
+              data-bad={!!there && there.cost > limit}
+            >
+              {there ? (
+                <>
+                  {t("Aquarius trả ", "Aquarius pays ") + show(there.got) + " USDC"}{" "}
+                  <b>{lost(there.cost)}</b>
+                </>
+              ) : full.aqua === null ? (
+                t("Aquarius không có đường bán " + asset, "Aquarius has no route for " + asset)
+              ) : (
+                t("Aquarius chưa trả lời", "Aquarius did not answer")
+              )}
+            </p>
+          )}
         </>,
       ];
     },
@@ -514,6 +558,16 @@ export function ExitBlock({
                 got: pair,
                 name: t("Chia hai đường", "Split over two routes"),
                 note: lead!.path!.join(" → ") + t(" và ", " and ") + away!.path.join(" → "),
+              },
+            ]
+          : []),
+        ...(there
+          ? [
+              {
+                id: "route-aqua",
+                got: there.got,
+                name: t("Bán hết trên Aquarius", "Sell it all on Aquarius"),
+                note: t("chỉ báo giá", "quote only"),
               },
             ]
           : []),
@@ -596,6 +650,7 @@ export function ExitBlock({
     ],
     options: () => {
       const worth = full.sold * rate,
+        one = most(full),
         together = wait && (lead?.got ?? 0) + wait.got,
         trend =
           typeof pace.data?.trend === "number"
@@ -646,10 +701,12 @@ export function ExitBlock({
           {card(
             "option-now",
             t("Bán hết ngay", "Sell it all now"),
-            full.got === undefined ? "—" : sum(full.got),
-            full.cost,
+            one.got === undefined ? "—" : sum(one.got),
+            one.cost,
             t("ngay", "now"),
-            full.path?.join(" → ") ?? t("không ai mua hết", "nobody buys it all"),
+            gains
+              ? t("trên Aquarius", "on Aquarius")
+              : (full.path?.join(" → ") ?? t("không ai mua hết", "nobody buys it all")),
           )}
           {card(
             "option-hold",
@@ -671,12 +728,20 @@ export function ExitBlock({
   return frame(
     <>
       <Stale at={whole.since} retry={whole.retry} />
-      <div className="exit-answer" role="status" data-bad={urgent && !fits}>
+      <div className="exit-answer" role="status" data-bad={urgent && !fits && !elsewhere}>
         <p data-testid="exit-answer">{answer}</p>
         {under && (
           <p>
             {under.filter(Boolean).join(". ")}
             <span>{"1 " + asset + " ≈ " + px(rate) + " USDC"}</span>
+          </p>
+        )}
+        {!asking && !elsewhere && !urgent && gains && (
+          <p data-testid="exit-there">
+            {t("Aquarius mua hết, trả ", "Aquarius takes it all for ") +
+              sum(gains.got) +
+              t(", mất ", ", losing ") +
+              portion(gains.cost)}
           </p>
         )}
       </div>
@@ -745,8 +810,8 @@ export function ExitBlock({
       </div>
       <p className="wallet-note">
         {t(
-          "So với giá khi bán lượng nhỏ. Chỉ gồm sàn và pool gốc của Stellar.",
-          "Against the price of a small sale. Stellar’s own exchange and pools only.",
+          "So với giá khi bán lượng nhỏ. Chữ ký chạy trên sàn và pool gốc của Stellar, giá Aquarius chỉ để so.",
+          "Against the price of a small sale. Signing uses Stellar’s own exchange and pools. Aquarius is quoted to compare.",
         )}
         {!real &&
           asset !== "XLM" &&

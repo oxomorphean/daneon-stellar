@@ -133,7 +133,8 @@ async function model(page: Page, ...answers: object[][]) {
 }
 
 // What selling returns, so no test depends on the network: SHX loses 4.94%, everything else 0.02%.
-// Only 1,000 USDY find a buyer. What is left loses 80% through XLM.
+// Only 1,000 USDY find a buyer, and one sale of more than 0.05 BTC loses 80%. What is left loses 80% through XLM.
+// Aquarius answers for BTC, a little worse. For other tokens only when a test sets what it pays.
 const sales = (
   page: Page,
   market = {
@@ -141,22 +142,31 @@ const sales = (
     buyers: 1000,
     /** How far the page's clock was moved. */
     ahead: 0,
-  },
+  } as { buyers: number; ahead: number; aquarius?: number | null },
 ) =>
   page.route("**/api/trade", (route) => {
-    const ask = route.request().postDataJSON();
+    const ask = route.request().postDataJSON(),
+      rate = ask.asset === "BTC" ? 48_000 : 0.5;
     if (ask.kind === "rest")
       return route.fulfill({
         json: {
           at: Date.now() + market.ahead,
           asset: ask.asset,
           ask: 0.505,
-          detour: { received: String(ask.amount * 0.1), path: [ask.asset, "XLM", "USDC"] },
+          detour: {
+            received: String(ask.amount * rate * 0.2),
+            path: [ask.asset, "XLM", "USDC"],
+          },
         },
       });
     if (ask.kind === "pace")
       return route.fulfill({
-        json: { at: Date.now() + market.ahead, asset: ask.asset, daily: 200, trend: 1.2 },
+        json: {
+          at: Date.now() + market.ahead,
+          asset: ask.asset,
+          daily: ask.asset === "BTC" ? 20_000 : 200,
+          trend: 1.2,
+        },
       });
     if (ask.kind !== "exit")
       return route.fulfill({
@@ -167,20 +177,28 @@ const sales = (
       json: {
         at: Date.now() + market.ahead,
         asset: ask.asset,
-        rate: 0.5,
-        rows: ask.sizes.map((size: string) => {
-          const sold = ask.unit === "token" ? Number(size) : Number(size) / 0.5,
-            kept =
+        rate,
+        rows: ask.sizes.map((size: string, i: number) => {
+          const sold =
+              ask.unit === "token" ? Number(size) : Number((Number(size) / rate).toFixed(7)),
+            brings = (kept: number) => String(Number((sold * rate * kept).toFixed(7))),
+            last = i === ask.sizes.length - 1,
+            there =
+              !ask.aquarius || !last ? undefined : ask.asset === "BTC" ? 0.15 : market.aquarius;
+          return {
+            size,
+            sold: String(sold),
+            received: brings(
               ask.asset === "SHX"
                 ? 0.9506
                 : ask.asset === "USDY"
                   ? Math.min(1, market.buyers / sold)
-                  : 0.9998;
-          return {
-            size,
-            sold: String(sold),
-            received: String(Number((sold * 0.5 * kept).toFixed(7))),
+                  : ask.asset === "BTC" && sold > 0.05
+                    ? 0.2
+                    : 0.9998,
+            ),
             via: ["XLM"],
+            ...(there !== undefined && { aqua: there && brings(there) }),
           };
         }),
       },
@@ -213,7 +231,7 @@ test.describe("The AI canvas", () => {
     );
     await sales(page);
     await page.goto(home);
-    await example(page, "Thoát USDY");
+    await example(page, "Thoát BTC");
     await expect(page.getByText("DeepSeek", { exact: true })).toBeVisible();
     await expect(block(page, "ex_exit")).toBeVisible();
     await say(page, "Thế chấp 10000 XLM, vay 40%, giá rơi 30%, so với phí thoát 5000 USDC");
@@ -249,7 +267,7 @@ test.describe("The AI canvas", () => {
     await expect(page.locator("#ask")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".chat-tries button b")).toHaveText([
       "Hedge XLM",
-      "Thoát USDY",
+      "Thoát BTC",
       "Rổ BTC / ETH",
     ]);
     const show = page.locator(".show"),
@@ -267,9 +285,9 @@ test.describe("The AI canvas", () => {
     // Pointing at an example in the chat shows that one, and it can be taken from here.
     await page
       .getByRole("group", { name: "Ví dụ" })
-      .getByRole("button", { name: "Thoát USDY" })
+      .getByRole("button", { name: "Thoát BTC" })
       .hover();
-    await expect(show.locator(".show-ask")).toHaveText("Thoát 10,000 USDY, lỗ tối đa 1%");
+    await expect(show.locator(".show-ask")).toHaveText("Thoát 1 BTC, lỗ tối đa 3%");
     await expect(show.locator("[data-piece=bars]")).toHaveAttribute("data-off", "false", {
       timeout: 8000,
     });
@@ -281,7 +299,7 @@ test.describe("The AI canvas", () => {
     await expect(page.locator(".board, .chat-next, .chat-turn, .canvas-live")).toHaveCount(0);
     expect(await page.locator(".canvas a[href^='/']").count()).toBe(0);
     await show.getByRole("button", { name: "Thử câu này" }).click();
-    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 10,000 USDY, lỗ tối đa 1%"]);
+    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 1 BTC, lỗ tối đa 3%"]);
     await expect(show).toHaveCount(0);
   });
 
@@ -297,7 +315,7 @@ test.describe("The AI canvas", () => {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(home);
-      for (const name of ["Thoát USDY", "Hedge XLM", "Rổ BTC / ETH"]) {
+      for (const name of ["Thoát BTC", "Hedge XLM", "Rổ BTC / ETH"]) {
         await page
           .getByRole("group", { name: "Ví dụ" })
           .getByRole("button", { name, exact: true })
@@ -349,27 +367,36 @@ test.describe("The AI canvas", () => {
   test("leads through an example one sentence at a time", async ({ page }) => {
     await sales(page);
     await page.goto(home);
-    await example(page, "Thoát USDY");
+    await example(page, "Thoát BTC");
     const made = block(page, "ex_exit");
-    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 10,000 USDY, lỗ tối đa 1%"]);
+    await expect(page.locator(".chat-ask")).toHaveText(["Thoát 1 BTC, lỗ tối đa 3%"]);
     await expect(page.locator(".chat-next button")).toHaveCount(2);
     await live(page);
-    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 1,000, chờ bán 9,000");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 0.05, chờ bán 0.95");
     await expect(page.locator(".chat-turn").last()).toContainText(
-      "Trong ngưỡng 1%, bán ngay được 1,000 USDY, nhận 500 USDC. Bán hết một lần mất 90.00%, còn 500 USDC.",
+      "Trong ngưỡng 3%, bán ngay được 0.05 BTC, nhận 2,399.52 USDC. Bán hết một lần mất 80.00%, còn 9,600 USDC.",
     );
+    // Aquarius pays less for it, so it is only named beside the sale it was asked for.
+    await expect(made.getByTestId("exit-aqua")).toHaveText("Aquarius trả 7,200 USDC \u221285.00%");
+    await expect(made.getByTestId("exit-there")).toHaveCount(0);
     await expect(made.getByTestId("plan-wait")).toHaveCount(0);
     await next(page, "Phần còn lại thì sao?");
-    await expect(made.getByTestId("plan-wait")).toContainText("ít nhất 23 ngày");
+    await expect(made.getByTestId("plan-wait")).toContainText("ít nhất 3 ngày");
     await expect(page.locator(".chat-turn").last()).toContainText(
       "Phần còn lại chờ bán dần, xếp theo ngày.",
     );
     await next(page, "Nếu cần ra gấp hôm nay?");
-    await expect(made.getByTestId("exit-answer")).toHaveText("Ra hết ngay còn 1,400 USDC");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Ra hết ngay còn 11,520 USDC");
     await expect(made.locator(".exit-part").first()).toContainText("cần ra gấp");
-    await next(page, "Nếu chỉ giữ 1,000 USDY?");
-    await expect(made.locator(".asked")).toHaveText("Thoát 1,000 USDY, lỗ tối đa 1%");
-    await next(page, "So với USTRY và CETES");
+    await expect(made.locator(".ways li")).toHaveText([
+      /Chia hai đường/,
+      /Bán hết một lần/,
+      /Bán hết trên Aquarius.*7,200/,
+      /Chỉ bán phần vừa ngưỡng/,
+    ]);
+    await next(page, "Nếu chỉ giữ 0.1 BTC?");
+    await expect(made.locator(".asked")).toHaveText("Thoát 0.1 BTC, lỗ tối đa 3%");
+    await next(page, "So với ETH và XLM");
     await expect(block(page, "ex_peers").getByRole("heading")).toBeInViewport();
     // One button signs both orders. Starting over goes back to the input.
     await expect(made.getByRole("button", { name: "Ký thật trên Testnet" })).toBeVisible();
@@ -421,12 +448,12 @@ test.describe("The AI canvas", () => {
         put({
           id: "ex_exit",
           type: "exit",
-          title: "Thoát 5,000 USDY",
+          title: "Thoát 0.5 BTC",
           wide: true,
-          asset: "USDY",
-          amount: 5000,
+          asset: "BTC",
+          amount: 0.5,
           unit: "token",
-          limit: 1,
+          limit: 3,
         }),
         done,
       ],
@@ -434,13 +461,13 @@ test.describe("The AI canvas", () => {
     );
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(home);
-    await example(page, "Thoát USDY");
+    await example(page, "Thoát BTC");
     await expect(block(page, "ex_exit")).toBeVisible();
-    await say(page, "giảm một nửa còn 5,000 USDY");
-    await expect(block(page, "ex_exit").locator("header")).toContainText("Thoát 5,000 USDY");
-    expect(sent[0].blocks).toMatchObject([{ id: "ex_exit", amount: 10000 }]);
+    await say(page, "giảm một nửa còn 0.5 BTC");
+    await expect(block(page, "ex_exit").locator("header")).toContainText("Thoát 0.5 BTC");
+    expect(sent[0].blocks).toMatchObject([{ id: "ex_exit", amount: 1 }]);
     await page.reload();
-    await example(page, "Thoát USDY");
+    await example(page, "Thoát BTC");
     await say(page, "so phí thoát SHX và XLM");
     await expect(block(page, "cmp")).toBeVisible();
     await expect(block(page, "ex_exit")).toHaveCount(0);
@@ -452,7 +479,7 @@ test.describe("The AI canvas", () => {
     for (const [name, id] of [
       ["Hedge XLM", "ex_cover"],
       ["Rổ BTC / ETH", "ex_basket"],
-      ["Thoát USDY", "ex_exit"],
+      ["Thoát BTC", "ex_exit"],
     ]) {
       await example(page, name);
       await expect(block(page, id)).toBeVisible();
@@ -490,6 +517,77 @@ test.describe("The AI canvas", () => {
     await expect(made.getByTestId("exit-lost")).toContainText("4,500");
     await expect(made.getByTestId("exit-best")).toContainText("1,000 USDY");
     await expect(page).toHaveURL(home);
+  });
+
+  test("names Aquarius when it pays more, and answers with it when it takes everything", async ({
+    page,
+  }) => {
+    const market = { buyers: 1000, ahead: 0, aquarius: 0.985 as number | null },
+      cost = (page: Page) => block(page, "cmp").getByTestId("bar-USDY");
+    await model(page, [
+      put({
+        id: "out",
+        type: "exit",
+        title: "Thoát USDY",
+        wide: true,
+        asset: "USDY",
+        amount: 10000,
+        unit: "token",
+        limit: 1,
+      }),
+      put({ ...compare, assets: ["SHX", "USDY"], amount: 5000 }),
+      done,
+    ]);
+    await sales(page, market);
+    await page.goto(home);
+    await say(page, "Thoát 10,000 USDY, lỗ tối đa 1%");
+    await live(page);
+    const made = block(page, "out"),
+      answer = made.getByTestId("exit-answer"),
+      limit = made.getByRole("textbox", { name: "Ngưỡng lỗ, %" });
+    await expect(answer).toHaveText("Bán ngay 1,000, chờ bán 9,000");
+    await expect(made.getByTestId("exit-there")).toHaveText(
+      "Aquarius mua hết, trả 4,925.00 USDC, mất 1.50%",
+    );
+    await expect(page.getByTestId("exit-said")).toHaveText(
+      "Trong ngưỡng 1%, bán ngay được 1,000 USDY, nhận 500 USDC. Bán hết một lần trên Aquarius mất 1.50%, còn 4,925 USDC.",
+    );
+    // The comparison takes the better place too, so the page never argues with itself.
+    await expect(cost(page)).toContainText("1.50%");
+    await expect(cost(page)).toContainText("Aquarius");
+    await limit.fill("2");
+    await page.keyboard.press("Enter");
+    await expect(answer).toHaveText("Bán hết ngay trên Aquarius");
+    await expect(made.locator(".exit-answer")).toContainText("Nhận 4,925.00 USDC, mất 1.50%");
+    await expect(page.getByTestId("exit-said")).toHaveText(
+      "Bán hết 10,000 USDY trên Aquarius vẫn trong ngưỡng 2%, nhận 4,925 USDC.",
+    );
+  });
+
+  test("says when Aquarius has no route, and when it did not answer", async ({ page }) => {
+    const out = {
+      id: "out",
+      type: "exit",
+      title: "Thoát USDY",
+      wide: true,
+      asset: "USDY",
+      amount: 10000,
+      unit: "token",
+      limit: 1,
+    };
+    const market: Parameters<typeof sales>[1] = { buyers: 1000, ahead: 0, aquarius: null };
+    await model(page, [put(out), done], [put({ ...out, amount: 20000 }), done]);
+    await sales(page, market);
+    await page.goto(home);
+    await say(page, "Thoát 10,000 USDY, lỗ tối đa 1%");
+    await live(page);
+    const made = block(page, "out"),
+      note = made.getByTestId("exit-aqua");
+    await expect(note).toHaveText("Aquarius không có đường bán USDY");
+    market.aquarius = undefined;
+    await say(page, "Thoát 20,000 USDY, lỗ tối đa 1%");
+    await expect(note).toHaveText("Aquarius chưa trả lời");
+    await expect(made.getByTestId("exit-answer")).toHaveText("Bán ngay 1,000, chờ bán 19,000");
   });
 
   test("takes any size typed in, says why it refuses one, and keeps the slider under the finger", async ({
@@ -828,7 +926,7 @@ test.describe("The AI canvas", () => {
     const sent = await fakeTestnet(page);
     await sales(page);
     await page.goto(home);
-    await example(page, "Thoát USDY");
+    await example(page, "Thoát BTC");
     await live(page);
     const row = block(page, "ex_exit").getByRole("region", { name: "Ký trên Testnet" }),
       start = row.getByRole("button", { name: "Ký thật trên Testnet" }),
@@ -847,7 +945,7 @@ test.describe("The AI canvas", () => {
     await start.click();
     await expect(steps).toHaveText([
       /^Tạo nơi phát hành token thử/,
-      /^Cho ví nhận USDY và USDC thử/,
+      /^Cho ví nhận BTC và USDC thử/,
       /^Đặt \d+ lệnh mua/,
     ]);
     await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(1);

@@ -143,12 +143,10 @@ test("funds a USDC strategy from test XLM, at the size Testnet can sell", async 
   }).toPass({ timeout: 15_000 });
 });
 
-test("signs an exit from USDY, and the ledger refuses the same sale in one go", async ({
-  page,
-}) => {
+test("signs an exit from BTC, and the ledger refuses the same sale in one go", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Thoát USDY", exact: true }).click();
+  await page.getByRole("button", { name: "Thoát BTC", exact: true }).click();
   await page.locator(".canvas-live").click();
   await page
     .getByRole("group", { name: "Thử tiếp" })

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language";
 import type { BlockOf } from "@/lib/canvas/blocks";
-import { outs } from "@/lib/exit/sell";
+import { most, outs } from "@/lib/exit/sell";
 import { lossOf, survey } from "@/lib/exit/survey";
 import { breaking, build, run } from "@/lib/sim/desk";
 import { factor, percent, price, usd } from "../sim/format";
@@ -204,9 +204,9 @@ function Story({
 
 type Made = { visible: Set<string>; result: boolean };
 
-const USDY = {
+const BTC = {
   kind: "exit" as const,
-  asset: "USDY" as const,
+  asset: "BTC" as const,
   unit: "USDC" as const,
   sizes: survey.sizes.map(String),
 };
@@ -215,7 +215,7 @@ function Exit({ visible, result, market }: Made & { market: Market }) {
   const { t } = useLanguage(),
     off = (id: string) => ({ "data-piece": id, "data-off": !visible.has(id) });
   // Quotes of this moment. The dated survey stands in until they arrive, and says so.
-  const { data } = useFeed<"exit">(market.asked ? USDY : null, FAST),
+  const { data } = useFeed<"exit">(market.asked ? BTC : null, FAST),
     live = useMemo(
       () => (data?.rows.length === survey.sizes.length ? outs(data) : undefined),
       [data],
@@ -226,10 +226,10 @@ function Exit({ visible, result, market }: Made & { market: Market }) {
       <div {...off("bars")}>
         <h3>{t("Bán một lần thì nhận lại bao nhiêu", "What comes back when sold at once")}</h3>
         <KeptBars
-          limit={1}
+          limit={3}
           at={10_000}
           bars={survey.sizes.map((size, i) => {
-            const cost = live ? live[i].cost : lossOf("USDY", size);
+            const cost = live ? most(live[i]).cost : lossOf("BTC", size);
             return {
               key: size,
               size: size.toLocaleString("en-US"),
@@ -244,28 +244,28 @@ function Exit({ visible, result, market }: Made & { market: Market }) {
         <small data-testid="show-source">
           {live
             ? t(
-                "Giá USDY trên Stellar lúc này, tính theo USDC",
-                "Live USDY quotes on Stellar, in USDC",
+                "Giá BTC trên Stellar lúc này, tính theo USDC",
+                "Live BTC quotes on Stellar, in USDC",
               )
-            : t("USDY tính theo USDC, Mainnet ", "USDY in USDC, Mainnet ") + day}
+            : t("BTC tính theo USDC, Mainnet ", "BTC in USDC, Mainnet ") + day}
         </small>
       </div>
       <div className="show-side">
         <div {...off("hold")}>
           <Knob
             label={t("Đang giữ", "Holding")}
-            value={10_000}
+            value={1}
             min={0}
-            max={20_000}
-            step={1}
-            unit="USDY"
+            max={2}
+            step={0.1}
+            unit="BTC"
             change={() => {}}
           />
         </div>
         <div {...off("limit")}>
           <Knob
             label={t("Ngưỡng lỗ", "Loss limit")}
-            value={1}
+            value={3}
             min={0}
             max={10}
             step={1}

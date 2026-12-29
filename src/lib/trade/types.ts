@@ -59,6 +59,8 @@ export const tradeInput = z.discriminatedUnion("kind", [
       .min(1)
       .max(6)
       .refine((s) => new Set(s).size === s.length),
+    /** Asks Aquarius too, for the largest size only, since its server allows few questions. */
+    aquarius: z.literal(true).optional(),
   }),
 ]);
 
@@ -156,6 +158,8 @@ const exit = z.strictObject({
         sold: positive,
         received: positive.nullable(),
         via: z.array(z.string().max(12)).max(6),
+        /** USDC that Aquarius pays for the same sale. Null without a route there, absent when not asked or not answered. */
+        aqua: positive.nullable().optional(),
       }),
     )
     .max(6),

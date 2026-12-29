@@ -3,7 +3,7 @@ import { useLanguage, type Translate } from "@/lib/language";
 import { balance, deriveStrategyRunStatus, type DemoInput } from "@/lib/demo/ledger";
 import { localizedError } from "@/lib/localized-error";
 import { formulas, liveNames, toolEnv, type BlockOf } from "@/lib/canvas/blocks";
-import { outs } from "@/lib/exit/sell";
+import { most, outs, richer } from "@/lib/exit/sell";
 import type { HistoryData } from "@/lib/market/types";
 import { formatted, units } from "@/lib/payments/amount";
 import {
@@ -343,7 +343,13 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
   // At most five tokens, each with a reader of its own, so the order of hooks never changes.
   const query = (i: number) =>
     market.asked && assets[i]
-      ? { kind: "exit" as const, asset: assets[i], unit: "USDC" as const, sizes: [String(amount)] }
+      ? {
+          kind: "exit" as const,
+          asset: assets[i],
+          unit: "USDC" as const,
+          sizes: [String(amount)],
+          aquarius: true as const,
+        }
       : null;
   const reads = [
     useFeed<"exit">(query(0), FAST, 300),
@@ -362,8 +368,9 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
       since: reads[i].since,
       out: reads[i].data && outs(reads[i].data!)[0],
     }))
-    .sort((x, y) => (x.out?.cost ?? Infinity) - (y.out?.cost ?? Infinity) || 0);
-  const top = Math.max(...rows.map((r) => r.out?.cost ?? 0), 1e-9),
+    .map((r) => ({ ...r, paid: r.out && most(r.out), there: !!r.out && !!richer(r.out) }))
+    .sort((x, y) => (x.paid?.cost ?? Infinity) - (y.paid?.cost ?? Infinity) || 0);
+  const top = Math.max(...rows.map((r) => r.paid?.cost ?? 0), 1e-9),
     failed = rows.filter((r) => r.error && !r.known),
     since = rows.flatMap((r) => r.since ?? []);
   return (
@@ -373,7 +380,7 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
         retry={() => rows.forEach((r) => r.retry())}
       />
       <ul className="bars">
-        {rows.map(({ asset, out, known, error }) => (
+        {rows.map(({ asset, paid, there, known, error }) => (
           <li key={asset} data-testid={"bar-" + asset}>
             <b>{asset}</b>
             <span className="bar">
@@ -381,7 +388,7 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
                 style={
                   {
                     "--w":
-                      (out?.cost === undefined ? 0 : Math.max(0.6, (out.cost / top) * 100)) + "%",
+                      (paid?.cost === undefined ? 0 : Math.max(0.6, (paid.cost / top) * 100)) + "%",
                   } as CSSProperties
                 }
               />
@@ -393,18 +400,29 @@ export function CompareBlock({ block, market, change, refresh }: Props<"compare"
                 ) : (
                   "…"
                 )
-              ) : out?.cost === undefined ? (
+              ) : paid?.cost === undefined ? (
                 t("Không có người mua", "No buyers")
               ) : (
                 <>
-                  <b>{share(out.cost)}</b>{" "}
-                  <small>{"\u2212" + show(Number(out.lost!.toFixed(2)))} USDC</small>
+                  <b>{share(paid.cost)}</b>{" "}
+                  <small>
+                    {"\u2212" + show(Number(paid.lost!.toFixed(2)))} USDC
+                    {there && ", Aquarius"}
+                  </small>
                 </>
               )}
             </span>
           </li>
         ))}
       </ul>
+      {rows.some((r) => r.out && r.out.aqua === undefined) && (
+        <p className="wallet-note">
+          {t(
+            "Aquarius chưa trả lời, giá trên là sàn gốc của Stellar.",
+            "Aquarius did not answer. These are Stellar’s own exchange.",
+          )}
+        </p>
+      )}
       {failed.length > 0 && (
         <Missing
           market={market}

@@ -188,14 +188,14 @@ test("survives a declined signature and a lost result without signing twice", as
   ).toHaveLength(1);
 });
 
-test("signs an exit from USDY in the connected wallet, two popups in all", async ({ page }) => {
+test("signs an exit from BTC in the connected wallet, two popups in all", async ({ page }) => {
   test.setTimeout(150_000);
   const key = Keypair.random(),
     me = key.publicKey();
   expect((await fetch("https://friendbot.stellar.org/?addr=" + me)).ok).toBe(true);
   const asked = await extension(page, key);
   await page.goto(home);
-  await page.getByRole("button", { name: "Thoát USDY", exact: true }).click();
+  await page.getByRole("button", { name: "Thoát BTC", exact: true }).click();
   await page.locator(".canvas-live").click();
   await connect(page);
   const row = page.getByRole("region", { name: "Ký trên Testnet" });

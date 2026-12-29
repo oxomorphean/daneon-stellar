@@ -64,8 +64,8 @@ export function scenes(t: Translate): Scene[] {
     ask: t("Chạy trong ví demo", "Run in the demo wallet"),
     run,
   });
-  const way = { asset: "USDY", amount: 10_000, limit: 1 } as const,
-    out = t("Thoát 10,000 USDY, lỗ tối đa 1%", "Exit 10,000 USDY, 1% loss at most");
+  const way = { asset: "BTC", amount: 1, limit: 3 } as const,
+    out = t("Thoát 1 BTC, lỗ tối đa 3%", "Exit 1 BTC, 3% loss at most");
   return [
     {
       name: t("Hedge XLM", "XLM hedge"),
@@ -86,18 +86,18 @@ export function scenes(t: Translate): Scene[] {
       ],
     },
     {
-      name: t("Thoát USDY", "Exit USDY"),
+      name: t("Thoát BTC", "Exit BTC"),
       ask: out,
       cues: [
         { word: t("Thoát", "Exit"), makes: ["bars"] },
-        { word: "10,000 USDY", makes: ["hold"] },
-        { word: t("lỗ tối đa 1%", "1% loss at most"), makes: ["limit"] },
+        { word: "1 BTC", makes: ["hold"] },
+        { word: t("lỗ tối đa 3%", "3% loss at most"), makes: ["limit"] },
       ],
       blocks: [
         {
           id: "ex_exit",
           type: "exit",
-          title: t("Thoát USDY", "Exit USDY"),
+          title: t("Thoát BTC", "Exit BTC"),
           wide: true,
           ...way,
           ask: askFor(out, way),
@@ -105,9 +105,9 @@ export function scenes(t: Translate): Scene[] {
         {
           id: "ex_peers",
           type: "compare",
-          title: t("Chi phí thoát token kho bạc", "Exit cost, treasury tokens"),
+          title: t("Chi phí thoát 10,000 USDC", "Cost of exiting 10,000 USDC"),
           wide: true,
-          assets: ["USDY", "USTRY", "CETES"],
+          assets: ["BTC", "ETH", "XLM"],
           amount: 10_000,
         },
       ].map(checkBlock),
@@ -133,11 +133,11 @@ export function scenes(t: Translate): Scene[] {
           },
         },
         {
-          ask: t("Nếu chỉ giữ 1,000 USDY?", "What if I held only 1,000 USDY?"),
-          say: t("Đã dựng lại cho 1,000 USDY.", "Rebuilt for 1,000 USDY."),
-          edit: { ex_exit: { amount: 1000 } },
+          ask: t("Nếu chỉ giữ 0.1 BTC?", "What if I held only 0.1 BTC?"),
+          say: t("Đã dựng lại cho 0.1 BTC.", "Rebuilt for 0.1 BTC."),
+          edit: { ex_exit: { amount: 0.1 } },
         },
-        { ask: t("So với USTRY và CETES", "Compare with USTRY and CETES"), show: "ex_peers" },
+        { ask: t("So với ETH và XLM", "Compare with ETH and XLM"), show: "ex_peers" },
       ],
     },
     {

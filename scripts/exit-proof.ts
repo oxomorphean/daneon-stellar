@@ -6,7 +6,7 @@ import { openReplay } from "../src/lib/settlement/replay";
 import { findToken } from "../src/lib/trade/tokens";
 import { getExit, getRest } from "../src/lib/trade/server";
 
-const [code = "USDY", size = "10000", loss = "1"] = process.argv
+const [code = "BTC", size = "1", loss = "3"] = process.argv
     .slice(2)
     .filter((a) => !a.startsWith("--")),
   asset = findToken(code),

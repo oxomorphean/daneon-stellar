@@ -4,6 +4,7 @@ import { HOUR, requireData } from "../market/types";
 import { getReserves } from "../market/server/blend";
 import { batches, cached, HORIZON, request, sourced } from "../market/server/transport";
 import { tokensFor, type Unit } from "../exit/sell";
+import { fromAquarius } from "./aquarius";
 import { listed, TOKENS, type Token } from "./tokens";
 import {
   answers,
@@ -599,8 +600,8 @@ const look = (asset: Token) =>
     return { now, at };
   });
 
-/** Every size is a quote of its own for the exact amount. Nothing between two sizes is estimated. */
-export const getExit = (asset: Token, unit: Unit, sizes: string[]) =>
+/** Every size is a quote of its own for the exact amount. Nothing between two sizes is estimated. Aquarius is asked for the largest one. */
+export const getExit = (asset: Token, unit: Unit, sizes: string[], aquarius = false) =>
   sourced("Stellar paths", async () => {
     const {
       now: { rate, sales },
@@ -608,15 +609,20 @@ export const getExit = (asset: Token, unit: Unit, sizes: string[]) =>
     } = await look(asset);
     if (rate === null) return answers.exit.parse({ at, asset, rate, rows: [] });
     const wanted = sizes
-      .map((size) => ({ size, sold: tokensFor(size, unit, rate) }))
-      .filter((r) => r.sold > 0n);
+        .map((size) => ({ size, sold: tokensFor(size, unit, rate) }))
+        .filter((r) => r.sold > 0n),
+      top = wanted.reduce((most, r) => (r.sold > most ? r.sold : most), 0n);
     const rows = await batches(wanted, 6, async ({ size, sold }) => {
-      const best = await sales(String(sold), (signal) => route(asset, "USDC", sold, signal));
+      const [best, aqua] = await Promise.all([
+        sales(String(sold), (signal) => route(asset, "USDC", sold, signal)),
+        aquarius && sold === top ? fromAquarius(asset, sold, unit + size) : undefined,
+      ]);
       return {
         size,
         sold: decimal(sold),
         received: best && decimal(best.got),
         via: best?.via ?? [],
+        ...(aqua !== undefined && { aqua: aqua && decimal(aqua) }),
       };
     });
     return answers.exit.parse({ at, asset, rate, rows });
@@ -784,6 +790,6 @@ export function answer(input: TradeRequest) {
     case "rest":
       return getRest(input.asset, input.amount, input.past);
     case "exit":
-      return getExit(input.asset, input.unit, input.sizes);
+      return getExit(input.asset, input.unit, input.sizes, input.aquarius);
   }
 }

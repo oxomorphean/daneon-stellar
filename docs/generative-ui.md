@@ -16,7 +16,7 @@ The model never writes HTML, code, prices or transactions. It returns typed bloc
 | --- | --- |
 | `strategy` | A diagram of up to nine linked steps, with profit and loss, health, liquidation prices, shocks and signing |
 | `loan` | One Blend loan under a price move, and the ways to rescue it |
-| `exit`, `compare` | How much of a token can be sold inside a loss limit, for one token or several. `exit` has four parts (sizes, routes, schedule, options). The model picks and orders them, and must quote the words that led it there. [asked.ts](../src/lib/exit/asked.ts) checks the quote |
+| `exit`, `compare` | How much of a token can be sold inside a loss limit, for one token or several. `exit` has four parts (sizes, routes, schedule, options). The model picks and orders them, and must quote the words that led it there. [asked.ts](../src/lib/exit/asked.ts) checks the quote. Each sale is quoted on Stellar’s own exchange and on [Aquarius](../src/lib/trade/aquarius.ts) |
 | `token`, `market`, `price` | Candles or order book, a ranked table, price history |
 | `swap`, `plan` | An order ticket and a payment plan, both ready to sign |
 | `rates`, `wallet` | Blend rates, and a read-only look at a public address |
@@ -32,6 +32,7 @@ The figures on a block are never frozen at the moment it was drawn.
 | --- | --- |
 | XLM price, and the profit, liquidation price and health factor worked out from it | About every 5 seconds, pushed by [/api/price](../src/app/api/price/route.ts) |
 | Exit, comparison and swap quotes, and the prices in the token table | Every 10 seconds |
+| Aquarius quotes in an exit or a comparison | Every minute, for the whole sale only, because its public server allows few questions. If it does not answer in 2.5 seconds the rest is shown, and the block says so |
 | Order book | Every 5 seconds |
 | Blend rates | Every 45 seconds |
 | Candles, 24-hour change and volume | Up to 20 minutes late, because the public Horizon server limits these reads |

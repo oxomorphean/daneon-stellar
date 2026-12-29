@@ -19,33 +19,43 @@ const distinct = (sizes: number[]) =>
 export const parts = (size: number) =>
   distinct([0.05, 0.1, 0.25, 0.5, 0.75, 1].map((share) => size * share));
 
-export type Out = {
+/** The USDC a sale brings, what is missing against the price of a small sale, and that share in percent. */
+export type Paid = { got: number; lost: number; cost: number };
+
+/** Without `got` nobody on Stellar's own exchange buys that many. */
+export type Out = Partial<Paid> & {
   size: number;
-  /** Tokens given up, and the USDC they bring. Without `got` nobody buys that many. */
+  /** Tokens given up. */
   sold: number;
-  got?: number;
-  /** USDC missing against the price of a small sale, and its share in percent. */
-  lost?: number;
-  cost?: number;
   path?: string[];
+  /** The same sale on Aquarius. Null when it has no route, absent when not asked or not answered. */
+  aqua?: Paid | null;
 };
 
 export function outs({ asset, rate, rows }: SaleQuotes): Out[] {
-  return rows.map(({ size, sold, received, via }) => {
+  return rows.map(({ size, sold, received, via, aqua }) => {
     const out: Out = { size: Number(size), sold: Number(sold) };
-    if (received === null || rate === null) return out;
+    if (rate === null) return out;
     const fair = out.sold * rate,
-      got = Number(received);
-    // Rounding, or a better book for a larger sale, can beat the small one by a hair. That is no cost.
+      // Rounding, or a better book for a larger sale, can beat the small one by a hair. That is no cost.
+      paid = (usdc: string): Paid => ({
+        got: Number(usdc),
+        lost: Math.max(0, fair - Number(usdc)),
+        cost: Math.max(0, (1 - Number(usdc) / fair) * 100),
+      });
     return {
       ...out,
-      got,
-      lost: Math.max(0, fair - got),
-      cost: Math.max(0, (1 - got / fair) * 100),
-      path: [asset, ...via, "USDC"],
+      ...(received !== null && { ...paid(received), path: [asset, ...via, "USDC"] }),
+      ...(aqua !== undefined && { aqua: aqua === null ? null : paid(aqua) }),
     };
   });
 }
+
+/** Aquarius, when it pays more for this sale than Stellar's own exchange does. */
+export const richer = ({ got, aqua }: Out) => (aqua && aqua.got > (got ?? 0) ? aqua : undefined);
+
+/** What the sale brings where it brings most. */
+export const most = (out: Out): Partial<Paid> => richer(out) ?? out;
 
 export const passes = (out: Out, limit: number) => out.cost !== undefined && out.cost <= limit;
 

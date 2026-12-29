@@ -517,7 +517,7 @@ describe("The opening", () => {
       because: "the rest",
     });
     expect(last(0, 1).patch.ex_exit).toMatchObject({ show: ["routes", "sizes"] });
-    expect(last(0, 2).patch.ex_exit).toMatchObject({ show: ["schedule", "sizes"], amount: 1000 });
+    expect(last(0, 2).patch.ex_exit).toMatchObject({ show: ["schedule", "sizes"], amount: 0.1 });
     expect(last(3, 0).shown).toEqual(["ex_exit", "ex_peers"]);
   });
   it("suggests the next sentence once, and only what fits the board", () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readings, repriced } from "@/lib/canvas/blocks";
 import { createPulse, EVERY, type Pulse } from "@/lib/market/server/pulse";
+import { AQUARIUS } from "@/lib/trade/aquarius";
 import { getBoard, getExit, getSpots, still } from "@/lib/trade/server";
 import { listed, TOKENS, type Token } from "@/lib/trade/tokens";
 import { units } from "@/lib/payments/amount";
@@ -146,6 +147,8 @@ function horizon(price: Partial<Record<Token, number>>, slip = 0) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
+      // Aquarius is asked in tests/aquarius.test.ts. Here it stays silent.
+      if (input === AQUARIUS) return new Response("", { status: 503 });
       const { pathname, searchParams: q } = new URL(input),
         kind = pathname.split("/").at(-1)!;
       reads.push(kind);
